@@ -151,8 +151,8 @@ function HowItWorks({ dietTheme = "nonveg" }) {
         text="Follow the guided flow for customers and providers to start using the platform quickly."
       />
       <div className="roadmap-board">
-        <RoadmapLane title="Order your tiffin" steps={consumerSteps} />
-        <RoadmapLane title="Run your kitchen" steps={providerSteps} />
+        <RoadmapLane audience="customer" title="Order your tiffin" steps={consumerSteps} />
+        <RoadmapLane audience="provider" title="Run your kitchen" steps={providerSteps} />
       </div>
     </section>
   );

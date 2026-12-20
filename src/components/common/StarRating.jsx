@@ -48,16 +48,17 @@ function StarRating({
         </span>
         {editable && (
           <div className="star-rating__inputs">
-            {Array.from({ length: 10 }, (_, index) => {
-              const ratingValue = (index + 1) / 2;
+            {Array.from({ length: 9 }, (_, index) => {
+              const ratingValue = (index + 2) / 2;
               return (
                 <button
                   key={ratingValue}
                   type="button"
+                  role="radio"
                   name={inputName}
                   className="star-rating__hit"
                   aria-label={`Rate ${formatRating(ratingValue)} stars`}
-                  aria-pressed={currentValue === ratingValue}
+                  aria-checked={currentValue === ratingValue}
                   onMouseEnter={() => setHoverValue(ratingValue)}
                   onFocus={() => setHoverValue(ratingValue)}
                   onBlur={() => setHoverValue(null)}

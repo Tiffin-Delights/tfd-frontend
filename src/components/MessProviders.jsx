@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "./MessProviders.css";
-import { getProviderFeedback, getProviderMenu, listProviders, updateUserLocation } from "../api/client";
+import {
+  addFavoriteProvider,
+  getProviderFeedback,
+  getProviderMenu,
+  listProviders,
+  removeFavoriteProvider,
+  updateUserLocation,
+} from "../api/client";
 import SubscribeModal from "./MessProviders/SubscribeModal";
 import LocationPicker from "./Location/LocationPicker";
 import StarRating from "./common/StarRating";
@@ -60,16 +67,18 @@ function ProviderGallery({ provider }) {
     );
   }
 
+  const safeIndex = activeIndex < photos.length ? activeIndex : 0;
+
   return (
     <div className="provider-gallery">
-      <img src={photos[activeIndex]} alt={`${provider.mess_name} preview`} />
+      <img src={photos[safeIndex]} alt={`${provider.mess_name} preview`} />
       {photos.length > 1 && (
         <div className="provider-gallery__dots">
           {photos.map((photoUrl, index) => (
             <button
               key={photoUrl}
               type="button"
-              className={index === activeIndex ? "is-active" : ""}
+              className={index === safeIndex ? "is-active" : ""}
               onClick={() => setActiveIndex(index)}
               aria-label={`Show photo ${index + 1}`}
             />
@@ -84,9 +93,9 @@ function getProviderSearchText(provider) {
   return [
     provider?.mess_name,
     provider?.contact,
-    provider?.location,
-    provider?.address,
-    provider?.description,
+    provider?.city,
+    provider?.service_address_text,
+    provider?.provider_food_category === "pure_veg" ? "pure veg vegetarian" : "mixed veg non-veg",
     provider?.weekly_price > 0 ? "weekly budget affordable" : "",
     provider?.monthly_price > 0 ? "monthly plan" : "",
     provider?.rating >= 4 ? "top rated best" : "",
@@ -123,6 +132,11 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [maxWeeklyPrice, setMaxWeeklyPrice] = useState("");
+  const [minRating, setMinRating] = useState("");
+  const [sortBy, setSortBy] = useState("rating");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [togglingFavoriteId, setTogglingFavoriteId] = useState(null);
 
   const loadProviders = useCallback(async () => {
     if (!auth?.token) {
@@ -139,14 +153,28 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
               longitude: Number(auth.user.current_longitude),
             }
           : null;
-      const data = await listProviders(auth.token, undefined, dietTheme, customerLocation);
+      const data = await listProviders(auth.token, undefined, dietTheme, customerLocation, {
+        maxWeeklyPrice: maxWeeklyPrice ? Number(maxWeeklyPrice) : undefined,
+        minRating: minRating ? Number(minRating) : undefined,
+        sortBy,
+        favoritesOnly,
+      });
       setProviders(Array.isArray(data) ? data : []);
     } catch (error) {
       setProvidersError(error?.message || "Unable to load providers");
     } finally {
       setProvidersLoading(false);
     }
-  }, [auth?.token, auth?.user?.current_latitude, auth?.user?.current_longitude, dietTheme]);
+  }, [
+    auth?.token,
+    auth?.user?.current_latitude,
+    auth?.user?.current_longitude,
+    dietTheme,
+    favoritesOnly,
+    maxWeeklyPrice,
+    minRating,
+    sortBy,
+  ]);
 
   useEffect(() => {
     if (!auth?.token) {
@@ -155,14 +183,26 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
       return;
     }
 
-    if (auth?.user?.current_latitude != null && auth?.user?.current_longitude != null) {
+    const hasLocation =
+      auth?.user?.current_latitude != null && auth?.user?.current_longitude != null;
+
+    if (hasLocation) {
       loadProviders();
     } else {
       setProviders([]);
+      setSelectedProvider(null);
     }
 
-    const handlePricingUpdated = () => loadProviders();
-    const handleWindowFocus = () => loadProviders();
+    const handlePricingUpdated = () => {
+      if (hasLocation) {
+        loadProviders();
+      }
+    };
+    const handleWindowFocus = () => {
+      if (hasLocation) {
+        loadProviders();
+      }
+    };
     window.addEventListener("pricingUpdated", handlePricingUpdated);
     window.addEventListener("focus", handleWindowFocus);
 
@@ -172,24 +212,23 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
     };
   }, [auth?.token, auth?.user?.current_latitude, auth?.user?.current_longitude, loadProviders]);
 
-  useEffect(() => {
+  const savedLocationKey = `${auth?.user?.current_latitude ?? ""}|${auth?.user?.current_longitude ?? ""}|${auth?.user?.location_text ?? ""}|${auth?.user?.location ?? ""}|${auth?.user?.place_id ?? ""}`;
+  const [prevSavedLocationKey, setPrevSavedLocationKey] = useState(savedLocationKey);
+  if (savedLocationKey !== prevSavedLocationKey) {
+    setPrevSavedLocationKey(savedLocationKey);
     setLocationDraft({
       label: auth?.user?.location_text || auth?.user?.location || "",
       latitude: auth?.user?.current_latitude != null ? Number(auth.user.current_latitude) : null,
       longitude: auth?.user?.current_longitude != null ? Number(auth.user.current_longitude) : null,
       placeId: auth?.user?.place_id || "",
     });
-  }, [auth?.user?.current_latitude, auth?.user?.current_longitude, auth?.user?.location, auth?.user?.location_text, auth?.user?.place_id]);
+  }
 
   useEffect(() => {
     setVisibleProvidersCount(INITIAL_VISIBLE_PROVIDERS);
   }, [providers, auth?.user?.location_text, auth?.user?.location, appliedSearch]);
 
   useEffect(() => {
-    if (dietTheme !== "veg") {
-      return;
-    }
-
     if (selectedProvider && !providers.some((provider) => provider.provider_id === selectedProvider.provider_id)) {
       setSelectedProvider(null);
       setMenuItems([]);
@@ -282,8 +321,8 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
     providers.forEach((provider) => {
       const searchableParts = [
         provider?.mess_name,
-        provider?.location,
-        provider?.address,
+        provider?.city,
+        provider?.service_address_text,
         provider?.rating >= 4 ? "top rated" : "",
         provider?.weekly_price > 0 ? "weekly plan" : "",
         provider?.monthly_price > 0 ? "monthly plan" : "",
@@ -349,6 +388,42 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
   const visibleProviders = filteredProviders.slice(0, visibleProvidersCount);
   const canToggleProviders = filteredProviders.length > INITIAL_VISIBLE_PROVIDERS;
   const hasHiddenProviders = visibleProvidersCount < filteredProviders.length;
+
+  const handleToggleFavorite = async (provider) => {
+    if (!auth?.token || auth?.user?.role !== "customer") {
+      return;
+    }
+    try {
+      setTogglingFavoriteId(provider.provider_id);
+      if (provider.is_favorite) {
+        await removeFavoriteProvider(auth.token, provider.provider_id);
+      } else {
+        await addFavoriteProvider(auth.token, provider.provider_id);
+      }
+      setProviders((current) =>
+        current
+          .map((item) =>
+            item.provider_id === provider.provider_id
+              ? { ...item, is_favorite: !provider.is_favorite }
+              : item,
+          )
+          .filter((item) => !favoritesOnly || item.is_favorite),
+      );
+    } catch (error) {
+      setProvidersError(error?.message || "Could not update favorite.");
+    } finally {
+      setTogglingFavoriteId(null);
+    }
+  };
+
+  const resetFilters = () => {
+    setSearchInput("");
+    setAppliedSearch("");
+    setMaxWeeklyPrice("");
+    setMinRating("");
+    setSortBy("rating");
+    setFavoritesOnly(false);
+  };
 
   const runProviderSearch = useCallback(() => {
     setAppliedSearch(searchInput.trim());
@@ -416,6 +491,15 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
                   setLocationError("");
                   setLocationDraft(location);
                 }}
+                onClear={() => {
+                  setLocationError("");
+                  setLocationDraft((prev) => ({
+                    ...prev,
+                    latitude: null,
+                    longitude: null,
+                    placeId: "",
+                  }));
+                }}
                 onError={setLocationError}
                 allowCurrentLocation
               />
@@ -440,14 +524,14 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
           {hasSavedLocation && providers.length > 0 && (
             <div className="provider-search">
               <label className="provider-search__label" htmlFor="provider-search-input">
-                Fing your favourite tiffin service : 
+                Find your favourite tiffin service:
               </label>
               <div className="provider-search__box">
                 <input
                   id="provider-search-input"
                   type="text"
                   value={searchInput}
-                  placeholder="Search by mess name or keyword"
+                  placeholder="Search by mess name, city, or keyword"
                   onChange={(event) => {
                     setSearchInput(event.target.value);
                     setShowSuggestions(true);
@@ -456,6 +540,9 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
                     if (searchInput.trim()) {
                       setShowSuggestions(true);
                     }
+                  }}
+                  onBlur={() => {
+                    setShowSuggestions(false);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -497,6 +584,61 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
                 )}
               </div>
               {/* {appliedSearch} */}
+              <div className="provider-filters">
+                <div className="provider-filter-item">
+                  <label htmlFor="filter-sort">Sort by</label>
+                  <select
+                    id="filter-sort"
+                    value={sortBy}
+                    onChange={(event) => setSortBy(event.target.value)}
+                  >
+                    <option value="rating">Top Rated</option>
+                    <option value="distance">Nearest First</option>
+                    <option value="price_asc">Lowest Weekly Price</option>
+                  </select>
+                </div>
+                <div className="provider-filter-item">
+                  <label htmlFor="filter-max-price">Max Weekly Price</label>
+                  <select
+                    id="filter-max-price"
+                    value={maxWeeklyPrice}
+                    onChange={(event) => setMaxWeeklyPrice(event.target.value)}
+                  >
+                    <option value="">Any price</option>
+                    <option value="800">Up to ₹800</option>
+                    <option value="1000">Up to ₹1,000</option>
+                    <option value="1500">Up to ₹1,500</option>
+                  </select>
+                </div>
+                <div className="provider-filter-item">
+                  <label htmlFor="filter-min-rating">Minimum Rating</label>
+                  <select
+                    id="filter-min-rating"
+                    value={minRating}
+                    onChange={(event) => setMinRating(event.target.value)}
+                  >
+                    <option value="">Any rating</option>
+                    <option value="3.5">3.5★ &amp; above</option>
+                    <option value="4">4.0★ &amp; above</option>
+                    <option value="4.5">4.5★ &amp; above</option>
+                  </select>
+                </div>
+                {auth?.user?.role === "customer" && (
+                  <label className="provider-filter-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={favoritesOnly}
+                      onChange={(event) => setFavoritesOnly(event.target.checked)}
+                    />
+                    <span>Saved Favorites</span>
+                  </label>
+                )}
+                {(appliedSearch || maxWeeklyPrice || minRating || favoritesOnly || sortBy !== "rating") && (
+                  <button type="button" className="btn ghost" onClick={resetFilters}>
+                    Reset Filters
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {!hasSavedLocation && (
@@ -519,7 +661,21 @@ function MessProviders({ auth, onSubscriptionCreated, onAuthUserUpdate, dietThem
                 <article className="provider-card" key={provider.provider_id}>
                   <ProviderGallery provider={provider} />
                   <div className="provider-card__content">
-                    <h3>{provider.mess_name}</h3>
+                    <div className="provider-card__title-row">
+                      <h3>{provider.mess_name}</h3>
+                      {auth?.user?.role === "customer" && (
+                        <button
+                          type="button"
+                          className={`favorite-btn ${provider.is_favorite ? "is-active" : ""}`}
+                          onClick={() => handleToggleFavorite(provider)}
+                          disabled={togglingFavoriteId === provider.provider_id}
+                          aria-label={provider.is_favorite ? `Remove ${provider.mess_name} from favorites` : `Save ${provider.mess_name} to favorites`}
+                          aria-pressed={Boolean(provider.is_favorite)}
+                        >
+                          {provider.is_favorite ? "♥" : "♡"}
+                        </button>
+                      )}
+                    </div>
                     <div className="provider-card__meta">
                       <div className="provider-card__meta-line">
                         <strong>Rating:</strong> <StarRating value={provider.rating} size="sm" showValue />

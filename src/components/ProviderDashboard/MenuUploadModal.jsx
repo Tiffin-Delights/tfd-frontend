@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { uploadMenuDish, getMyMenu, deleteMenuDish } from "../../api/client";
 import "./MenuUploadModal.css";
 
@@ -14,13 +14,22 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
   const [menuItems, setMenuItems] = useState([]);
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(null);
-  const [activeTab, setActiveTab] = useState("form"); // "form" or "view"
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [activeTab, setActiveTab] = useState("form");
   const token = auth?.token;
+  const closeTimeoutRef = useRef(null);
 
   const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
   const mealTypes = ["breakfast", "lunch", "snacks", "dinner"];
 
-  // Fetch existing menu items on modal open
+  useEffect(() => {
+    return () => {
+      if (closeTimeoutRef.current) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOpen || !token) {
       return undefined;
@@ -37,7 +46,7 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
         }
       } catch (err) {
         if (!cancelled) {
-          console.error("Failed to load menu:", err);
+          setError(err.message || "Failed to load menu");
         }
       } finally {
         if (!cancelled) {
@@ -59,7 +68,7 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
       const data = await getMyMenu(token);
       setMenuItems(data || []);
     } catch (err) {
-      console.error("Failed to load menu:", err);
+      setError(err.message || "Failed to load menu");
     } finally {
       setLoadingMenu(false);
     }
@@ -99,19 +108,20 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
       await uploadMenuDish(token, payload);
 
       setSuccess(true);
-      setFormData({
-        day: "monday",
-        meal_type: "breakfast",
+      setFormData((prev) => ({
+        ...prev,
         dishes: ""
-      });
+      }));
 
-      // Reload menu items
       await loadExistingMenu();
 
-      setTimeout(() => {
+      if (closeTimeoutRef.current) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+      closeTimeoutRef.current = window.setTimeout(() => {
         setSuccess(false);
         onUploadSuccess?.();
-      }, 2000);
+      }, 1500);
     } catch (err) {
       setError(err.message || "Failed to upload menu item");
     } finally {
@@ -119,21 +129,26 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
     }
   };
 
-  const handleDeleteItem = async (itemId) => {
-    if (!confirm("Are you sure you want to delete this menu item?")) return;
+  const resolveMenuItemId = (item) => {
+    const rawId = item?.menu_id ?? item?.id;
+    const id = Number(rawId);
+    return Number.isFinite(id) ? id : null;
+  };
 
+  const handleDeleteItem = async (itemId) => {
     if (!Number.isFinite(Number(itemId))) {
-      alert("Unable to delete this item because its ID is invalid. Please refresh and try again.");
+      setError("Unable to delete this item because its ID is invalid. Please refresh and try again.");
       return;
     }
 
     try {
       setDeleteLoading(itemId);
+      setError(null);
       await deleteMenuDish(token, itemId);
-      setMenuItems(menuItems.filter((item) => resolveMenuItemId(item) !== itemId));
+      setConfirmDeleteId(null);
       await loadExistingMenu();
     } catch (err) {
-      alert("Failed to delete menu item: " + err.message);
+      setError("Failed to delete menu item: " + (err.message || "Unknown error"));
     } finally {
       setDeleteLoading(null);
     }
@@ -141,7 +156,7 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
 
   const groupMenuByDayAndMeal = () => {
     const grouped = {};
-    menuItems.forEach(item => {
+    menuItems.forEach((item) => {
       const key = `${item.day}-${item.meal_type}`;
       if (!grouped[key]) {
         grouped[key] = [];
@@ -151,51 +166,49 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
     return grouped;
   };
 
-  const resolveMenuItemId = (item) => {
-    const rawId = item?.menu_id ?? item?.id;
-    const id = Number(rawId);
-    return Number.isFinite(id) ? id : null;
-  };
-
   if (!isOpen) return null;
 
   const groupedMenu = groupMenuByDayAndMeal();
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content menu-upload-modal large-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-content menu-upload-modal large-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Manage Menu Items"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2>🍽️ Manage Menu Items</h2>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <h2>Manage Menu Items</h2>
+          <button type="button" className="close-btn" aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
-        {/* Tabs */}
         <div className="menu-tabs">
           <button
+            type="button"
             className={`tab-btn ${activeTab === "form" ? "active" : ""}`}
             onClick={() => setActiveTab("form")}
           >
-            ➕ Add New Item
+            Add New Item
           </button>
           <button
+            type="button"
             className={`tab-btn ${activeTab === "view" ? "active" : ""}`}
             onClick={() => setActiveTab("view")}
           >
-            📋 View All Items ({menuItems.length})
+            View All Items ({menuItems.length})
           </button>
         </div>
 
-        {/* Form Tab */}
+        {error && <div className="error-message">{error}</div>}
+
         {activeTab === "form" && (
           <>
             {success && (
               <div className="success-message">
-                ✓ Menu item added successfully!
+                Menu item added successfully!
               </div>
-            )}
-
-            {error && (
-              <div className="error-message">{error}</div>
             )}
 
             <form onSubmit={handleSubmit} className="menu-form">
@@ -254,20 +267,19 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
                 className="submit-btn"
                 disabled={loading}
               >
-                {loading ? "Adding..." : "➕ Add Menu Item"}
+                {loading ? "Adding..." : "Add Menu Item"}
               </button>
             </form>
           </>
         )}
 
-        {/* View Tab */}
         {activeTab === "view" && (
           <>
             {loadingMenu ? (
               <div className="loading-message">Loading menu items...</div>
             ) : menuItems.length === 0 ? (
               <div className="empty-state">
-                <p>No menu items added yet. Start by creating your first menu item above!</p>
+                <p>No menu items added yet. Start by creating your first menu item!</p>
               </div>
             ) : (
               <div className="menu-items-container">
@@ -282,25 +294,48 @@ function MenuUploadModal({ auth, isOpen, onClose, onUploadSuccess }) {
                         {items.map((item, index) => {
                           const itemId = resolveMenuItemId(item);
                           const reactKey = itemId ?? `${key}-${index}`;
+                          const isConfirming = confirmDeleteId === itemId;
 
                           return (
-                          <div key={reactKey} className="menu-item-card">
-                            <div className="menu-item-content">
-                              <div className="menu-item-dishes">
-                                {Array.isArray(item.dishes) 
-                                  ? item.dishes.join(", ")
-                                  : item.dishes
-                                }
+                            <div key={reactKey} className="menu-item-card">
+                              <div className="menu-item-content">
+                                <div className="menu-item-dishes">
+                                  {Array.isArray(item.dishes)
+                                    ? item.dishes.join(", ")
+                                    : item.dishes}
+                                </div>
                               </div>
+                              {isConfirming ? (
+                                <div style={{ display: "flex", gap: "6px" }}>
+                                  <button
+                                    type="button"
+                                    className="delete-item-btn"
+                                    onClick={() => handleDeleteItem(itemId)}
+                                    disabled={deleteLoading === itemId}
+                                  >
+                                    {deleteLoading === itemId ? "..." : "Confirm"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="delete-item-btn"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    disabled={deleteLoading === itemId}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="delete-item-btn"
+                                  onClick={() => setConfirmDeleteId(itemId)}
+                                  disabled={itemId === null || deleteLoading === itemId}
+                                  aria-label="Delete menu item"
+                                >
+                                  Delete
+                                </button>
+                              )}
                             </div>
-                            <button
-                              className="delete-item-btn"
-                              onClick={() => handleDeleteItem(itemId)}
-                              disabled={itemId === null || deleteLoading === itemId}
-                            >
-                              {deleteLoading === itemId ? "..." : "🗑️"}
-                            </button>
-                          </div>
                           );
                         })}
                       </div>

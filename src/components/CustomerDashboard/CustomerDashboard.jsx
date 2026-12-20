@@ -8,14 +8,36 @@ import {
   getMySubscriptionMeals,
   getMySubscriptions,
   getWallet,
+  pauseSubscription,
+  resumeSubscription,
   submitFeedback,
   verifyPayment,
 } from "../../api/client";
 import StarRating from "../common/StarRating";
 import "./CustomerDashboard.css";
 
+function parseLocalDate(value) {
+  if (!value || typeof value !== "string") {
+    return null;
+  }
+  const datePart = value.split("T")[0];
+  const [year, month, day] = datePart.split("-").map(Number);
+  if (!year || !month || !day) {
+    return null;
+  }
+  return new Date(year, month - 1, day);
+}
+
 function formatDate(value) {
-  return value ? new Date(value).toLocaleDateString() : "-";
+  if (!value) {
+    return "-";
+  }
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = parseLocalDate(value);
+    return parsed ? parsed.toLocaleDateString() : value;
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleDateString();
 }
 
 function formatMealLabel(value) {
@@ -57,17 +79,14 @@ function getMealItems(meal) {
 }
 
 function toDateValue(value) {
-  if (!value) {
-    return null;
-  }
-
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
+  return parseLocalDate(value);
 }
 
 function formatInputDate(value) {
-  return value.toISOString().split("T")[0];
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function asText(value, fallback = "-") {
@@ -87,21 +106,31 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
   const [feedbackDrafts, setFeedbackDrafts] = useState({});
   const [submittingFeedbackFor, setSubmittingFeedbackFor] = useState(null);
   const [cancellingMeals, setCancellingMeals] = useState([]);
+  const [selectedMealIds, setSelectedMealIds] = useState([]);
+  const [bulkSkipping, setBulkSkipping] = useState(false);
   const [deletingSubscriptionId, setDeletingSubscriptionId] = useState(null);
   const [renewingSubscriptionId, setRenewingSubscriptionId] = useState(null);
+  const [resumingSubscriptionId, setResumingSubscriptionId] = useState(null);
+  const [pauseTargetSub, setPauseTargetSub] = useState(null);
+  const [pauseForm, setPauseForm] = useState({ pauseStart: "", pauseEnd: "", reason: "" });
+  const [pausingSubscription, setPausingSubscription] = useState(false);
+  const [actionNotice, setActionNotice] = useState("");
   const [mealSchedulePageBySubscription, setMealSchedulePageBySubscription] =
     useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState("");
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
     if (!auth?.token) {
       setLoading(false);
       return;
     }
 
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       setError(null);
 
       const [profileResponse, walletResponse, subsResponse, mealsResponse] =
@@ -115,7 +144,12 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
       setProfile(profileResponse);
       setWallet(walletResponse || { balance: 0, transactions: [] });
       setSubscriptions(Array.isArray(subsResponse) ? subsResponse : []);
-      setMeals(Array.isArray(mealsResponse) ? mealsResponse : []);
+      const nextMeals = Array.isArray(mealsResponse) ? mealsResponse : [];
+      setMeals(nextMeals);
+      const cancellableSet = new Set(
+        nextMeals.filter((meal) => meal.is_cancellable).map((meal) => meal.subscription_meal_id),
+      );
+      setSelectedMealIds((current) => current.filter((id) => cancellableSet.has(id)));
       setFeedbackDrafts((current) => {
         const next = { ...current };
         (Array.isArray(subsResponse) ? subsResponse : []).forEach((sub) => {
@@ -127,10 +161,14 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
         return next;
       });
     } catch (err) {
-      setError(err.message || "Failed to load dashboard");
+      if (!silent) {
+        setError(err.message || "Failed to load dashboard");
+      }
       console.error("Customer dashboard error:", err);
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [auth?.token]);
 
@@ -138,11 +176,25 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
     fetchData();
   }, [fetchData, refreshKey]);
 
-  const activeSubscriptions = subscriptions.filter(
-    (sub) => sub.status === "active",
+  useEffect(() => {
+    if (!auth?.token) {
+      return undefined;
+    }
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchData({ silent: true });
+      }
+    }, 45000);
+    return () => window.clearInterval(intervalId);
+  }, [auth?.token, fetchData]);
+
+  const activeSubscriptions = useMemo(
+    () => subscriptions.filter((sub) => sub.status === "active"),
+    [subscriptions],
   );
-  const inactiveSubscriptions = subscriptions.filter(
-    (sub) => sub.status !== "active",
+  const inactiveSubscriptions = useMemo(
+    () => subscriptions.filter((sub) => sub.status !== "active"),
+    [subscriptions],
   );
 
   const mealsBySubscription = useMemo(() => {
@@ -161,7 +213,9 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
         const groupedByDate = (mealsBySubscription[sub.subscription_id] || [])
           .filter(
             (meal) =>
-              meal.status === "scheduled" || meal.status === "cancelled",
+              meal.status === "scheduled" ||
+              meal.status === "cancelled" ||
+              meal.status === "consumed",
           )
           .reduce((acc, meal) => {
             const dateKey = meal.service_date || "unknown-date";
@@ -175,7 +229,8 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
         const dates = Object.entries(groupedByDate)
           .sort(
             ([leftDate], [rightDate]) =>
-              new Date(leftDate) - new Date(rightDate),
+              (parseLocalDate(leftDate)?.getTime() || 0) -
+              (parseLocalDate(rightDate)?.getTime() || 0),
           )
           .map(([dateKey, dayMeals]) => ({
             dateKey,
@@ -246,6 +301,10 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
       const tomorrow = new Date(today);
       tomorrow.setDate(tomorrow.getDate() + 1);
 
+      if (subscription?.status === "cancelled") {
+        return formatInputDate(tomorrow);
+      }
+
       const nextDayAfterEnd =
         toDateValue(subscription?.end_date) || new Date(today);
       nextDayAfterEnd.setDate(nextDayAfterEnd.getDate() + 1);
@@ -259,13 +318,17 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
 
   const handleMealCancel = async (subscriptionMealId) => {
     try {
+      setActionError("");
+      setActionNotice("");
       setCancellingMeals((current) => [...current, subscriptionMealId]);
-      await cancelSubscriptionMeals(auth?.token, {
+      const result = await cancelSubscriptionMeals(auth?.token, {
         subscription_meal_ids: [subscriptionMealId],
       });
-      await fetchData();
+      setActionNotice(`Meal skipped. ₹${Number(result?.credited_amount || 0).toFixed(2)} credited to wallet.`);
+      await fetchData({ silent: true });
     } catch (err) {
-      setError(err.message || "Failed to cancel meal");
+      setActionError(err.message || "Failed to cancel meal");
+      await fetchData({ silent: true });
     } finally {
       setCancellingMeals((current) =>
         current.filter((id) => id !== subscriptionMealId),
@@ -273,9 +336,135 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
     }
   };
 
+  const selectedMealsSummary = useMemo(() => {
+    const selectedSet = new Set(selectedMealIds);
+    const matching = meals.filter(
+      (meal) => selectedSet.has(meal.subscription_meal_id) && meal.is_cancellable,
+    );
+    const totalCredit = matching.reduce(
+      (sum, meal) => sum + Number(meal.unit_price || 0),
+      0,
+    );
+    return { count: matching.length, totalCredit };
+  }, [meals, selectedMealIds]);
+
+  const toggleMealSelection = (mealId) => {
+    setSelectedMealIds((current) =>
+      current.includes(mealId)
+        ? current.filter((id) => id !== mealId)
+        : [...current, mealId],
+    );
+  };
+
+  const toggleDaySelection = (dayMeals) => {
+    const cancellableIds = dayMeals
+      .map((entry) => entry.meal)
+      .filter((meal) => meal?.is_cancellable)
+      .map((meal) => meal.subscription_meal_id);
+    if (cancellableIds.length === 0) {
+      return;
+    }
+    const allSelected = cancellableIds.every((id) => selectedMealIds.includes(id));
+    setSelectedMealIds((current) => {
+      if (allSelected) {
+        return current.filter((id) => !cancellableIds.includes(id));
+      }
+      return Array.from(new Set([...current, ...cancellableIds]));
+    });
+  };
+
+  const handleBulkSkip = async () => {
+    if (selectedMealIds.length === 0) {
+      return;
+    }
+    try {
+      setBulkSkipping(true);
+      setActionError("");
+      setActionNotice("");
+      const result = await cancelSubscriptionMeals(auth?.token, {
+        subscription_meal_ids: selectedMealIds,
+      });
+      setSelectedMealIds([]);
+      setActionNotice(
+        `Skipped ${result?.cancelled_meals?.length || selectedMealIds.length} meal(s). ₹${Number(result?.credited_amount || 0).toFixed(2)} credited to wallet.`,
+      );
+      await fetchData({ silent: true });
+    } catch (err) {
+      setActionError(err.message || "Could not skip selected meals.");
+      await fetchData({ silent: true });
+    } finally {
+      setBulkSkipping(false);
+    }
+  };
+
+  const openPauseModal = (subscription) => {
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const defaultStart = formatInputDate(tomorrow);
+    setPauseTargetSub(subscription);
+    setPauseForm({
+      pauseStart:
+        subscription.start_date > defaultStart ? subscription.start_date : defaultStart,
+      pauseEnd: "",
+      reason: "",
+    });
+    setActionError("");
+  };
+
+  const handlePauseSubmit = async (event) => {
+    event.preventDefault();
+    if (!pauseTargetSub) {
+      return;
+    }
+    try {
+      setPausingSubscription(true);
+      setActionError("");
+      setActionNotice("");
+      const result = await pauseSubscription(
+        auth?.token,
+        pauseTargetSub.subscription_id,
+        {
+          pause_start: pauseForm.pauseStart,
+          pause_end: pauseForm.pauseEnd || null,
+          reason: pauseForm.reason.trim() || null,
+        },
+      );
+      setPauseTargetSub(null);
+      setActionNotice(
+        `Subscription paused (${result.paused_meals_count} upcoming meals frozen). Resume anytime to reschedule them.`,
+      );
+      await fetchData({ silent: true });
+    } catch (err) {
+      setActionError(err.message || "Failed to pause subscription");
+    } finally {
+      setPausingSubscription(false);
+    }
+  };
+
+  const handleResumeSubscription = async (subscription) => {
+    try {
+      setResumingSubscriptionId(subscription.subscription_id);
+      setActionError("");
+      setActionNotice("");
+      const result = await resumeSubscription(
+        auth?.token,
+        subscription.subscription_id,
+        {},
+      );
+      setActionNotice(
+        `Subscription resumed! ${result.resumed_meals_count} meal(s) rescheduled through ${formatDate(result.new_end_date)}.`,
+      );
+      await fetchData({ silent: true });
+    } catch (err) {
+      setActionError(err.message || "Failed to resume subscription");
+    } finally {
+      setResumingSubscriptionId(null);
+    }
+  };
+
   const handleSubscriptionDelete = async (subscription) => {
     const confirmed = window.confirm(
-      `Cancel the ${subscription.plan_type} subscription for ${subscription.customer_name}? This will delete the subscription and its related records.`,
+      `Cancel the ${subscription.plan_type} subscription for ${subscription.customer_name}?`,
     );
 
     if (!confirmed) {
@@ -284,11 +473,11 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
 
     try {
       setDeletingSubscriptionId(subscription.subscription_id);
-      setError(null);
+      setActionError("");
       await deleteSubscription(auth?.token, subscription.subscription_id);
       await fetchData();
     } catch (err) {
-      setError(err.message || "Failed to cancel subscription");
+      setActionError(err.message || "Failed to cancel subscription");
     } finally {
       setDeletingSubscriptionId(null);
     }
@@ -297,7 +486,7 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
   const handleRenewSubscription = async (subscription) => {
     try {
       setRenewingSubscriptionId(subscription.subscription_id);
-      setError(null);
+      setActionError("");
 
       const checkout = await createSubscriptionCheckout(auth?.token, {
         provider_id: subscription.provider_id,
@@ -320,7 +509,7 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
 
       await fetchData();
     } catch (err) {
-      setError(err.message || "Failed to renew subscription");
+      setActionError(err.message || "Failed to renew subscription");
     } finally {
       setRenewingSubscriptionId(null);
     }
@@ -333,6 +522,7 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
     }
 
     try {
+      setActionError("");
       setSubmittingFeedbackFor(subscription.subscription_id);
       await submitFeedback(auth?.token, {
         provider_id: subscription.provider_id,
@@ -341,7 +531,7 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
       });
       await fetchData();
     } catch (err) {
-      setError(err.message || "Failed to submit feedback");
+      setActionError(err.message || "Failed to submit feedback");
     } finally {
       setSubmittingFeedbackFor(null);
     }
@@ -358,7 +548,12 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
   if (error) {
     return (
       <div className="customer-dashboard">
-        <div className="error-message">Error: {error}</div>
+        <div className="error-message">
+          <span>Error: {error}</span>
+          <button type="button" className="btn ghost" style={{ marginLeft: "12px" }} onClick={fetchData}>
+            Retry
+          </button>
+        </div>
       </div>
     );
   }
@@ -376,9 +571,27 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
       <div className="dashboard-container">
         <div className="dashboard-header">
           <h1>
-          <span class="reveal-text">Welcome: {profile.name}. .</span>
+            <span className="reveal-text">Welcome: {profile.name}</span>
           </h1>
         </div>
+
+        {actionError && (
+          <div className="error-message" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", marginBottom: "16px" }}>
+            <span>{actionError}</span>
+            <button type="button" className="btn ghost" onClick={() => setActionError("")}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {actionNotice && (
+          <div className="notice-banner" role="status">
+            <span>{actionNotice}</span>
+            <button type="button" className="btn ghost" onClick={() => setActionNotice("")}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div className="customer-info-card">
           <div className="info-section">
@@ -490,40 +703,84 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
                               : "You are already on the current set."}
                           </span>
                         </button>
-                        {visibleDates.map((day) => (
+                        {visibleDates.map((day) => {
+                          const dayCancellableIds = day.meals
+                            .map((entry) => entry.meal)
+                            .filter((meal) => meal?.is_cancellable)
+                            .map((meal) => meal.subscription_meal_id);
+                          const dayAllSelected =
+                            dayCancellableIds.length > 0 &&
+                            dayCancellableIds.every((id) => selectedMealIds.includes(id));
+
+                          return (
                           <div
                             key={`${subscription.subscription_id}-${day.dateKey}`}
                             className="meal-day-card"
                           >
-                            <div className="meal-day-card__header">
+                            <div className="meal-day-card__header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
                               <div>
                                 <p className="meal-day-card__eyebrow">
                                   Delivery Date
                                 </p>
                                 <h4>{formatDate(day.dateKey)}</h4>
                               </div>
+                              {dayCancellableIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="day-skip-btn"
+                                  onClick={() => toggleDaySelection(day.meals)}
+                                >
+                                  {dayAllSelected ? "Unselect Day" : "Skip Full Day"}
+                                </button>
+                              )}
                             </div>
                             <div className="meal-day-card__slots">
-                              {day.meals.map(({ mealType, meal, items }) => (
+                              {day.meals.map(({ mealType, meal, items }) => {
+                                const deliveryStatus = meal?.delivery_status || "scheduled";
+                                const showDeliveryBadge =
+                                  meal &&
+                                  (meal.status === "scheduled" || meal.status === "consumed") &&
+                                  deliveryStatus !== "scheduled";
+                                const isChecked =
+                                  meal?.is_cancellable &&
+                                  selectedMealIds.includes(meal.subscription_meal_id);
+
+                                return (
                                 <div
                                   key={`${day.dateKey}-${mealType}`}
                                   className={`meal-slot${meal ? ` is-${meal.status}` : " is-empty"}`}
                                 >
                                   <div className="meal-slot__top">
-                                    <div>
-                                      <strong>
-                                        {formatMealLabel(mealType)}
-                                      </strong>
-                                      <p>
-                                        {items.length > 0
-                                          ? items.join(", ")
-                                          : meal
-                                            ? "Menu details will be shared soon."
-                                            : "Not scheduled for this day."}
-                                      </p>
+                                    <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+                                      {meal?.is_cancellable && (
+                                        <input
+                                          type="checkbox"
+                                          checked={Boolean(isChecked)}
+                                          onChange={() => toggleMealSelection(meal.subscription_meal_id)}
+                                          aria-label={`Select ${formatMealLabel(mealType)} on ${formatDate(day.dateKey)}`}
+                                          style={{ marginTop: "4px" }}
+                                        />
+                                      )}
+                                      <div>
+                                        <strong>
+                                          {formatMealLabel(mealType)}
+                                        </strong>
+                                        {showDeliveryBadge && (
+                                          <span className={`delivery-pill delivery-pill--${deliveryStatus}`}>
+                                            {deliveryStatus.replace(/_/g, " ")}
+                                          </span>
+                                        )}
+                                        <p>
+                                          {items.length > 0
+                                            ? items.join(", ")
+                                            : meal
+                                              ? "Menu details will be shared soon."
+                                              : "Not scheduled for this day."}
+                                        </p>
+                                      </div>
                                     </div>
                                     {meal ? (
-                                      meal.status === "scheduled" ? (
+                                      meal.is_cancellable ? (
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -543,7 +800,9 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
                                         </button>
                                       ) : (
                                         <span className="meal-slot__state">
-                                          {meal.status}
+                                          {meal.status === "scheduled" && deliveryStatus !== "scheduled"
+                                            ? "Locked"
+                                            : meal.status}
                                         </span>
                                       )
                                     ) : (
@@ -553,10 +812,12 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
                                     )}
                                   </div>
                                 </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                         <button
                           type="button"
                           className={`meal-timeline__pager meal-timeline__pager--side${!hasNextDates ? " is-disabled" : ""}`}
@@ -696,6 +957,14 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
                       <div className="card-actions">
                         <button
                           type="button"
+                          className="action-btn secondary"
+                          onClick={() => openPauseModal(sub)}
+                          disabled={pausingSubscription}
+                        >
+                          Pause Plan
+                        </button>
+                        <button
+                          type="button"
                           className="action-btn cancel"
                           onClick={() => handleSubscriptionDelete(sub)}
                           disabled={
@@ -737,7 +1006,7 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
           <h2>Wallet Activity</h2>
           {wallet.transactions?.length ? (
             <div className="wallet-transactions wallet-transactions--scrollable">
-              {wallet.transactions.slice(0, 3).map((transaction) => (
+              {wallet.transactions.map((transaction) => (
                 <div
                   key={transaction.wallet_transaction_id}
                   className="wallet-transaction"
@@ -782,7 +1051,9 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
             <h2>Paused & Past Subscriptions</h2>
             <div className="subscriptions-grid">
               {inactiveSubscriptions.map((sub) => {
-                const renewEnabled = hasSubscriptionEnded(sub);
+                const renewEnabled =
+                  String(sub.status || "").toLowerCase() === "cancelled" ||
+                  hasSubscriptionEnded(sub);
 
                 return (
                   <div
@@ -818,28 +1089,149 @@ function CustomerDashboard({ auth, refreshKey = 0 }) {
                       </div>
                     </div>
                     <div className="card-actions">
-                      <button
-                        type="button"
-                        className="action-btn reactivate"
-                        onClick={() => handleRenewSubscription(sub)}
-                        disabled={
-                          !renewEnabled ||
-                          renewingSubscriptionId === sub.subscription_id
-                        }
-                        title={
-                          renewEnabled
-                            ? "Renew this subscription"
-                            : "Renew becomes available after the end date"
-                        }
-                      >
-                        {renewingSubscriptionId === sub.subscription_id
-                          ? "Renewing..."
-                          : "Renew"}
-                      </button>
+                      {String(sub.status || "").toLowerCase() === "paused" ? (
+                        <button
+                          type="button"
+                          className="action-btn reactivate"
+                          onClick={() => handleResumeSubscription(sub)}
+                          disabled={resumingSubscriptionId === sub.subscription_id}
+                        >
+                          {resumingSubscriptionId === sub.subscription_id
+                            ? "Resuming..."
+                            : "Resume Plan"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="action-btn reactivate"
+                          onClick={() => handleRenewSubscription(sub)}
+                          disabled={
+                            !renewEnabled ||
+                            renewingSubscriptionId === sub.subscription_id
+                          }
+                          title={
+                            renewEnabled
+                              ? "Renew this subscription"
+                              : "Renew becomes available after the end date"
+                          }
+                        >
+                          {renewingSubscriptionId === sub.subscription_id
+                            ? "Renewing..."
+                            : "Renew"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {selectedMealsSummary.count > 0 && (
+          <div className="bulk-skip-bar" role="region" aria-label="Bulk meal skip">
+            <div>
+              <strong>{selectedMealsSummary.count} meal(s) selected</strong>
+              <span> · +₹{selectedMealsSummary.totalCredit.toFixed(2)} wallet credit</span>
+            </div>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setSelectedMealIds([])}
+                disabled={bulkSkipping}
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleBulkSkip}
+                disabled={bulkSkipping}
+              >
+                {bulkSkipping ? "Skipping..." : "Skip Selected Meals"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {pauseTargetSub && (
+          <div className="pause-modal-backdrop" onClick={() => setPauseTargetSub(null)}>
+            <div
+              className="pause-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Pause Subscription"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h3>Pause {asText(pauseTargetSub.customer_name)}</h3>
+              <p style={{ fontSize: "0.9rem", color: "#555", marginBottom: "12px" }}>
+                Eligible pre-cutoff scheduled meals in your pause window are frozen and automatically rescheduled when you resume (respecting the 10 PM cutoff).
+              </p>
+              <form onSubmit={handlePauseSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <div>
+                  <label htmlFor="pause-start" style={{ display: "block", fontWeight: 600, marginBottom: "4px" }}>
+                    Pause Start Date *
+                  </label>
+                  <input
+                    id="pause-start"
+                    type="date"
+                    value={pauseForm.pauseStart}
+                    min={formatInputDate(today)}
+                    max={pauseTargetSub.end_date}
+                    onChange={(event) =>
+                      setPauseForm((prev) => ({ ...prev, pauseStart: event.target.value }))
+                    }
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pause-end" style={{ display: "block", fontWeight: 600, marginBottom: "4px" }}>
+                    Pause End Date (optional)
+                  </label>
+                  <input
+                    id="pause-end"
+                    type="date"
+                    value={pauseForm.pauseEnd}
+                    min={pauseForm.pauseStart || formatInputDate(today)}
+                    max={pauseTargetSub.end_date}
+                    onChange={(event) =>
+                      setPauseForm((prev) => ({ ...prev, pauseEnd: event.target.value }))
+                    }
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pause-reason" style={{ display: "block", fontWeight: 600, marginBottom: "4px" }}>
+                    Reason (optional)
+                  </label>
+                  <input
+                    id="pause-reason"
+                    type="text"
+                    placeholder="e.g., Travelling out of town"
+                    value={pauseForm.reason}
+                    onChange={(event) =>
+                      setPauseForm((prev) => ({ ...prev, reason: event.target.value }))
+                    }
+                  />
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "8px" }}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => setPauseTargetSub(null)}
+                    disabled={pausingSubscription}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn primary"
+                    disabled={pausingSubscription}
+                  >
+                    {pausingSubscription ? "Pausing..." : "Confirm Pause"}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
