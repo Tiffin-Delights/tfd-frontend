@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteProviderPhoto, getProviderPhotos, uploadProviderPhotos } from "../../api/client";
 import "./ModalsCommon.css";
 
@@ -7,7 +7,10 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingPhotoId, setDeletingPhotoId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState(null);
+  const fileInputRef = useRef(null);
   const token = auth?.token;
 
   useEffect(() => {
@@ -56,8 +59,14 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
     }
   };
 
+  const remainingSlots = Math.max(0, 5 - photos.length);
+
   const handleUpload = async () => {
     if (!selectedFiles.length) {
+      return;
+    }
+    if (selectedFiles.length > remainingSlots) {
+      setError(`You can upload at most ${remainingSlots} more photo(s).`);
       return;
     }
     try {
@@ -65,6 +74,9 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
       setError(null);
       await uploadProviderPhotos(token, selectedFiles);
       setSelectedFiles([]);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       await refreshPhotos();
       onUploadSuccess?.();
     } catch (err) {
@@ -76,11 +88,16 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
 
   const handleDelete = async (photoId) => {
     try {
+      setDeletingPhotoId(photoId);
+      setError(null);
       await deleteProviderPhoto(token, photoId);
+      setConfirmDeleteId(null);
       await refreshPhotos();
       onUploadSuccess?.();
     } catch (err) {
       setError(err.message || "Failed to delete photo");
+    } finally {
+      setDeletingPhotoId(null);
     }
   };
 
@@ -88,26 +105,43 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content feedback-modal" onClick={(event) => event.stopPropagation()}>
+      <div
+        className="modal-content feedback-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Provider Photos"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>Provider Photos</h2>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button type="button" className="close-btn" aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
         {error && <div className="error">{error}</div>}
 
         <div className="menu-form">
           <input
+            ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             multiple
+            disabled={remainingSlots === 0 || saving}
             onChange={(event) => {
-              const files = Array.from(event.target.files || []).slice(0, 5);
-              setSelectedFiles(files);
+              setError(null);
+              const rawFiles = Array.from(event.target.files || []);
+              if (rawFiles.length > remainingSlots) {
+                setError(`Only ${remainingSlots} photo slot(s) remaining; extra files were ignored.`);
+              }
+              setSelectedFiles(rawFiles.slice(0, remainingSlots));
             }}
           />
-          <button type="button" className="action-btn primary" onClick={handleUpload} disabled={saving || !selectedFiles.length}>
-            {saving ? "Uploading..." : "Upload Photos"}
+          <button
+            type="button"
+            className="action-btn primary"
+            onClick={handleUpload}
+            disabled={saving || !selectedFiles.length || remainingSlots === 0}
+          >
+            {saving ? "Uploading..." : remainingSlots === 0 ? "Photo Limit Reached (5/5)" : "Upload Photos"}
           </button>
         </div>
 
@@ -128,9 +162,35 @@ function ProviderPhotosModal({ auth, isOpen, onClose, onUploadSuccess }) {
                   <span>Display Order</span>
                   <strong>{photo.display_order}</strong>
                 </div>
-                <button type="button" className="action-btn secondary" onClick={() => handleDelete(photo.photo_id)}>
-                  Delete
-                </button>
+                {confirmDeleteId === photo.photo_id ? (
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="action-btn secondary"
+                      onClick={() => handleDelete(photo.photo_id)}
+                      disabled={deletingPhotoId === photo.photo_id}
+                    >
+                      {deletingPhotoId === photo.photo_id ? "Deleting..." : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      className="action-btn"
+                      onClick={() => setConfirmDeleteId(null)}
+                      disabled={deletingPhotoId === photo.photo_id}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="action-btn secondary"
+                    onClick={() => setConfirmDeleteId(photo.photo_id)}
+                    disabled={deletingPhotoId === photo.photo_id}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             ))}
           </div>

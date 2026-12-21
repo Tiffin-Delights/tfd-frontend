@@ -1,15 +1,33 @@
 import { useEffect, useState } from "react";
-import { createPayment, createSubscriptionCheckout, getMySubscriptions, verifyPayment } from "../../api/client";
+import { createPayment, createSubscriptionCheckout, getMySubscriptions, getWallet, verifyPayment } from "../../api/client";
 import StarRating from "../common/StarRating";
 import "./SubscribeModal.css";
+
+function parseLocalDate(value) {
+  if (!value || typeof value !== "string") {
+    return null;
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) {
+    return null;
+  }
+  return new Date(year, month - 1, day);
+}
+
+function formatLocalDate(dateObj) {
+  const year = dateObj.getFullYear();
+  const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const day = String(dateObj.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 function formatDisplayDate(value) {
   if (!value) {
     return "-";
   }
 
-  const parsed = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
+  const parsed = parseLocalDate(value);
+  if (!parsed || Number.isNaN(parsed.getTime())) {
     return value;
   }
 
@@ -21,26 +39,43 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
   const [startDate, setStartDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [paymentSummary, setPaymentSummary] = useState(null);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [mySubscriptions, setMySubscriptions] = useState([]);
   const [subscriptionsLoading, setSubscriptionsLoading] = useState(false);
   const [switchWarningOpen, setSwitchWarningOpen] = useState(false);
   const [sameMessWarningOpen, setSameMessWarningOpen] = useState(false);
   const [lastSameMessWarningKey, setLastSameMessWarningKey] = useState("");
 
+  const providerId = provider?.provider_id;
+  const openKey = isOpen ? `open-${providerId ?? "none"}` : "closed";
+  const [prevOpenKey, setPrevOpenKey] = useState(openKey);
+  if (openKey !== prevOpenKey) {
+    setPrevOpenKey(openKey);
+    setSelectedPlan("weekly");
+    setStartDate("");
+    setError(null);
+    setSwitchWarningOpen(false);
+    setSameMessWarningOpen(false);
+    setLastSameMessWarningKey("");
+  }
+
   useEffect(() => {
     let cancelled = false;
 
-    async function loadMySubscriptions() {
+    async function loadCheckoutContext() {
       if (!auth?.token || !isOpen) {
         return;
       }
 
       try {
         setSubscriptionsLoading(true);
-        const data = await getMySubscriptions(auth.token);
+        const [subsData, walletData] = await Promise.all([
+          getMySubscriptions(auth.token),
+          getWallet(auth.token).catch(() => ({ balance: 0 })),
+        ]);
         if (!cancelled) {
-          setMySubscriptions(Array.isArray(data) ? data : []);
+          setMySubscriptions(Array.isArray(subsData) ? subsData : []);
+          setWalletBalance(Number(walletData?.balance || 0));
         }
       } catch (err) {
         if (!cancelled) {
@@ -53,13 +88,13 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
       }
     }
 
-    loadMySubscriptions();
+    loadCheckoutContext();
 
     return () => {
       cancelled = true;
     };
   }, [auth?.token, isOpen]);
-  const providerId = provider?.provider_id;
+
   const toPriceNumber = (value) => {
     const numeric = Number(value);
     return Number.isFinite(numeric) ? numeric : 0;
@@ -69,18 +104,17 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
   const monthlyPrice = toPriceNumber(provider?.monthly_price);
 
   const calculateEndDate = (start, plan) => {
-    if (!start) return "";
-    const date = new Date(start);
-    if (plan === "weekly") {
-      date.setDate(date.getDate() + 6); // 7 days total
-    } else {
-      date.setDate(date.getDate() + 29); // 30 days total
-    }
-    return date.toISOString().split("T")[0];
+    const date = parseLocalDate(start);
+    if (!date) return "";
+    date.setDate(date.getDate() + (plan === "weekly" ? 6 : 29));
+    return formatLocalDate(date);
   };
 
   const endDate = calculateEndDate(startDate, selectedPlan);
   const selectedPrice = selectedPlan === "weekly" ? weeklyPrice : monthlyPrice;
+  const estimatedWalletUsed = Math.min(walletBalance, selectedPrice);
+  const estimatedPayable = Math.max(0, selectedPrice - estimatedWalletUsed);
+
   const overlappingSubscriptions = startDate
     ? mySubscriptions.filter(
         (subscription) =>
@@ -99,28 +133,14 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
         (subscription) => Number(subscription.provider_id) !== Number(providerId),
       );
   const conflictingMessNames = otherProviderConflicts.map((subscription) => subscription.customer_name).join(", ");
-  const sameProviderConflictKey = sameProviderConflict && providerId != null
+  const sameProviderConflictKey = isOpen && sameProviderConflict && providerId != null
     ? `${providerId}-${sameProviderConflict.end_date}-${startDate}`
     : "";
 
-  useEffect(() => {
-    if (!isOpen) {
-      setSameMessWarningOpen(false);
-      setLastSameMessWarningKey("");
-      return;
-    }
-
-    if (!sameProviderConflictKey) {
-      setSameMessWarningOpen(false);
-      setLastSameMessWarningKey("");
-      return;
-    }
-
-    if (sameProviderConflictKey !== lastSameMessWarningKey) {
-      setSameMessWarningOpen(true);
-      setLastSameMessWarningKey(sameProviderConflictKey);
-    }
-  }, [isOpen, lastSameMessWarningKey, sameProviderConflictKey]);
+  if (sameProviderConflictKey !== lastSameMessWarningKey) {
+    setLastSameMessWarningKey(sameProviderConflictKey);
+    setSameMessWarningOpen(Boolean(sameProviderConflictKey));
+  }
 
   if (!isOpen || !provider) return null;
 
@@ -146,7 +166,6 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
         payment_gateway: "tfd_direct",
       });
 
-      setPaymentSummary(checkout);
       setSwitchWarningOpen(false);
       onSubscribeSuccess?.();
       onClose();
@@ -187,21 +206,26 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
   const getMinStartDate = () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow.toISOString().split("T")[0];
+    return formatLocalDate(tomorrow);
   };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content subscribe-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-content subscribe-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Subscribe to ${provider.mess_name}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>Subscribe to {provider.mess_name}</h2>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button type="button" className="close-btn" aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
         {error && <div className="error-message">{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          {/* Plan Selection */}
           <div className="plan-selection">
             <h3>Choose Your Plan</h3>
             <div className="plan-options">
@@ -245,7 +269,6 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
             </div>
           </div>
 
-          {/* Date Selection */}
           <div className="date-selection">
             <h3>When Would You Like to Start?</h3>
             <div className="form-group">
@@ -263,7 +286,6 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
             </div>
           </div>
 
-          {/* Summary */}
           {startDate && (
             <div className="subscription-summary">
               <h3>Subscription Summary</h3>
@@ -277,36 +299,33 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
               </div>
               <div className="summary-item">
                 <span>Start Date:</span>
-                <strong>{new Date(startDate).toLocaleDateString()}</strong>
+                <strong>{formatDisplayDate(startDate)}</strong>
               </div>
               <div className="summary-item">
                 <span>End Date:</span>
-                <strong>{new Date(endDate).toLocaleDateString()}</strong>
+                <strong>{formatDisplayDate(endDate)}</strong>
               </div>
               <div className="summary-item">
                 <span>Duration:</span>
                 <strong>{selectedPlan === "weekly" ? "7 days" : "30 days"}</strong>
               </div>
-              <div className="summary-item total">
+              <div className="summary-item">
                 <span>Base Price:</span>
                 <strong>₹{selectedPrice.toFixed(2)}</strong>
               </div>
-              {paymentSummary?.wallet_balance_used > 0 && (
+              {estimatedWalletUsed > 0 && (
                 <div className="summary-item">
-                  <span>Wallet Discount:</span>
-                  <strong>- ₹{Number(paymentSummary.wallet_balance_used).toFixed(2)}</strong>
+                  <span>Wallet Credit Applied:</span>
+                  <strong>- ₹{estimatedWalletUsed.toFixed(2)}</strong>
                 </div>
               )}
-              {paymentSummary?.payable_amount != null && (
-                <div className="summary-item total">
-                  <span>Payable Now:</span>
-                  <strong>₹{Number(paymentSummary.payable_amount).toFixed(2)}</strong>
-                </div>
-              )}
+              <div className="summary-item total">
+                <span>Payable Now:</span>
+                <strong>₹{estimatedPayable.toFixed(2)}</strong>
+              </div>
             </div>
           )}
 
-          {/* Provider Info */}
           <div className="provider-info">
             <p><strong>Location:</strong> {provider.city}</p>
             <p><strong>Service Address:</strong> {provider.service_address_text || "Not available"}</p>
@@ -316,7 +335,6 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
             <p><strong>Contact:</strong> {String(provider.contact || "-")}</p>
           </div>
 
-          {/* Actions */}
           <div className="form-actions">
             <button
               type="button"
@@ -331,7 +349,7 @@ function SubscribeModal({ auth, provider, isOpen, onClose, onSubscribeSuccess })
               className="btn primary"
               disabled={loading || subscriptionsLoading || !selectedPrice || selectedPrice <= 0 || Boolean(sameProviderConflict)}
             >
-              {loading ? "Processing..." : `Pay & Subscribe - ₹${selectedPrice.toFixed(2)}`}
+              {loading ? "Processing..." : `Pay & Subscribe - ₹${estimatedPayable.toFixed(2)}`}
             </button>
           </div>
         </form>

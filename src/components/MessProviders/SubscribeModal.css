@@ -325,7 +325,7 @@
   border-bottom: 1px solid rgba(0, 0, 0, 0.05);
 }
 
-.summary-item:last-not(.total) {
+.summary-item:not(.total):last-of-type {
   border-bottom: none;
 }
 

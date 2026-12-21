@@ -37,7 +37,7 @@ function PasswordField({ label, hint, ...inputProps }) {
         <button
           type="button"
           className="password-toggle"
-          onClick={() => setIsVisible(true)}
+          onClick={() => setIsVisible((prev) => !prev)}
           aria-label={`${isVisible ? "Hide" : "Show"} password`}
           aria-pressed={isVisible}
         >

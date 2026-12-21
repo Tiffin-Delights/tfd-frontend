@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import "./App.css";
+import { setUnauthorizedHandler } from "./api/client";
 import MyNavbar from "./components/Navbar/Navbar";
-import Footer from "./components/Footer/footer";
 import Hero from "./components/Hero";
 import About from "./components/About";
-import Plans from "./components/Plans";
 import HowItWorks from "./components/HowItWorks";
 import Menu from "./components/Menu";
 import Testimonials from "./components/Testimonials";
@@ -29,9 +28,23 @@ function App() {
       return null;
     }
   });
-  const [, setShowProvidersPage] = useState(Boolean(auth?.token));
   const [showCustomerDashboard, setShowCustomerDashboard] = useState(false);
   const [customerDashboardRefreshKey, setCustomerDashboardRefreshKey] = useState(0);
+
+  const handleLogout = useCallback(() => {
+    try {
+      localStorage.removeItem("tfd_auth");
+    } catch {
+      // ignore storage errors
+    }
+    setAuth(null);
+    setShowCustomerDashboard(false);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
 
   const handleLoginSuccess = (loginResult) => {
     if (!loginResult?.access_token || !loginResult?.user) {
@@ -44,8 +57,11 @@ function App() {
     };
 
     setAuth(nextAuth);
-    localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
-    setShowProvidersPage(true);
+    try {
+      localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+    } catch {
+      // ignore storage errors
+    }
     setShowCustomerDashboard(false);
   };
 
@@ -59,7 +75,11 @@ function App() {
         ...current,
         user: nextUser,
       };
-      localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+      try {
+        localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+      } catch {
+        // ignore storage errors
+      }
       return nextAuth;
     });
   };
@@ -77,8 +97,8 @@ function App() {
     <>
       <MyNavbar
         onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
         auth={auth}
-        setAuth={setAuth}
         dietTheme={dietTheme}
         onThemeToggle={() => setDietTheme((current) => (current === "veg" ? "nonveg" : "veg"))}
       />
@@ -116,7 +136,6 @@ function App() {
           <>
             <Hero dietTheme={dietTheme} />
             <About />
-            {/* <Plans /> */}
             <HowItWorks dietTheme={dietTheme} />
             <Menu />
             <Testimonials />

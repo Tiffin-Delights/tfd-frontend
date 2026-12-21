@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { confirmPasswordResetOtp, requestPasswordResetOtp } from "../../api/client";
+import { validatePassword } from "./authValidation";
 import PasswordField from "./PasswordField";
 import "./LoginModal.css";
 
@@ -18,6 +19,15 @@ function ForgotPasswordModal({ onBack, onClose }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const redirectTimeoutRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current) {
+        window.clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const identifierLabel = channel === "email" ? "Email Address" : "Phone Number";
 
@@ -46,7 +56,7 @@ function ForgotPasswordModal({ onBack, onClose }) {
       setMessage(response?.message || "OTP sent successfully.");
       setChallengeId(response?.challenge_id || "");
       setEmailHint(response?.account_email_hint || "");
-      setLoginEmail(response?.account_login_email || "");
+      setLoginEmail("");
       setIsResetComplete(false);
       setStep(2);
     } catch (requestError) {
@@ -71,8 +81,9 @@ function ForgotPasswordModal({ onBack, onClose }) {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters.");
+    const passwordError = validatePassword(newPassword, "New password");
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
@@ -89,9 +100,12 @@ function ForgotPasswordModal({ onBack, onClose }) {
         new_password: newPassword,
       });
       setMessage(response?.message || "Password reset successful. Please login with your new password.");
-      setLoginEmail(response?.login_email || loginEmail);
+      setLoginEmail(response?.login_email || "");
       setIsResetComplete(true);
-      setTimeout(() => {
+      if (redirectTimeoutRef.current) {
+        window.clearTimeout(redirectTimeoutRef.current);
+      }
+      redirectTimeoutRef.current = window.setTimeout(() => {
         onBack?.();
       }, 1200);
     } catch (resetError) {
@@ -101,14 +115,30 @@ function ForgotPasswordModal({ onBack, onClose }) {
     }
   };
 
+  const handleBackClick = () => {
+    if (step === 2 && !isResetComplete) {
+      setStep(1);
+      setError("");
+      setMessage("");
+      return;
+    }
+    onBack?.();
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Close">
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reset Password"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           x
         </button>
 
-        <button className="modal-back" onClick={onBack}>
+        <button type="button" className="modal-back" onClick={handleBackClick}>
           {"<- Back"}
         </button>
 
@@ -195,6 +225,7 @@ function ForgotPasswordModal({ onBack, onClose }) {
               onChange={(event) => setNewPassword(event.target.value)}
               autoComplete="new-password"
               minLength={6}
+              hint="At least 6 characters with letters and numbers."
               required
             />
 
@@ -212,7 +243,6 @@ function ForgotPasswordModal({ onBack, onClose }) {
 
             {error && <p className="modal-error">{error}</p>}
             {message && <p className="modal-success">{message}</p>}
-            {isResetComplete && loginEmail && <p className="form-hint">Log in with email: {loginEmail}</p>}
 
             {isResetComplete ? (
               <button type="button" className="modal-submit" onClick={onBack}>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../api/client";
 import "./SubscriptionPricingModal.css";
 
@@ -12,6 +12,25 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const token = auth?.token;
+  const closeTimeoutRef = useRef(null);
+
+  const openKey = isOpen ? "open" : "closed";
+  const [prevOpenKey, setPrevOpenKey] = useState(openKey);
+  if (openKey !== prevOpenKey) {
+    setPrevOpenKey(openKey);
+    if (isOpen) {
+      setSuccess(false);
+      setError(null);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimeoutRef.current) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !token) {
@@ -91,10 +110,13 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
         weekly_price: parseFloat(pricing.weekly_price),
         monthly_price: parseFloat(pricing.monthly_price)
       });
-      setTimeout(() => {
+      if (closeTimeoutRef.current) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+      closeTimeoutRef.current = window.setTimeout(() => {
         onUpdateSuccess?.();
         onClose();
-      }, 3000);
+      }, 1500);
     } catch (err) {
       setError(err.message || "Failed to update pricing");
     } finally {
@@ -106,10 +128,16 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content pricing-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-content pricing-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Subscription Pricing"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2>💰 Subscription Pricing</h2>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <h2>Subscription Pricing</h2>
+          <button type="button" className="close-btn" aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
         {loading ? (
@@ -118,7 +146,7 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
           <>
             {success && (
               <div className="success-message">
-                ✓ Pricing updated successfully!
+                Pricing updated successfully!
               </div>
             )}
 
@@ -143,7 +171,7 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
                     onChange={handleChange}
                     placeholder="e.g., 899"
                     step="0.01"
-                    min="0"
+                    min="1"
                     required
                   />
                 </div>
@@ -162,7 +190,7 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
                     onChange={handleChange}
                     placeholder="e.g., 3299"
                     step="0.01"
-                    min="0"
+                    min="1"
                     required
                   />
                 </div>
@@ -194,7 +222,7 @@ function SubscriptionPricingModal({ auth, isOpen, onClose, onUpdateSuccess, onPr
                 className="submit-btn"
                 disabled={submitting || loading}
               >
-                {submitting ? "Updating..." : "💾 Update Pricing"}
+                {submitting ? "Updating..." : "Update Pricing"}
               </button>
             </form>
           </>
