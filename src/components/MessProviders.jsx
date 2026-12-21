@@ -4,6 +4,8 @@ import { getProviderFeedback, getProviderMenu, listProviders, updateUserLocation
 import SubscribeModal from "./MessProviders/SubscribeModal";
 import LocationPicker from "./Location/LocationPicker";
 import StarRating from "./common/StarRating";
+import defaultMealImage from "../assets/tfn.jpg";
+import vegMealImage from "../assets/veg.jpeg";
 
 function MenuList({ title, items }) {
   return (
@@ -39,6 +41,8 @@ function getReviewerInitials(name, userId) {
 function ProviderGallery({ provider }) {
   const photos = Array.isArray(provider?.photo_urls) ? provider.photo_urls : EMPTY_PHOTOS;
   const [activeIndex, setActiveIndex] = useState(0);
+  const [failedImages, setFailedImages] = useState({});
+  const fallbackImage = provider?.provider_food_category === "pure_veg" ? vegMealImage : defaultMealImage;
 
   useEffect(() => {
     if (photos.length <= 1) {
@@ -52,17 +56,21 @@ function ProviderGallery({ provider }) {
     return () => window.clearInterval(interval);
   }, [photos.length, provider?.provider_id]);
 
-  if (photos.length === 0) {
-    return (
-      <div className="provider-gallery provider-gallery--empty">
-        <span>No photos yet</span>
-      </div>
-    );
-  }
+  const activePhotoUrl = photos[activeIndex];
+  const resolvedPhotoUrl =
+    activePhotoUrl && !failedImages[activePhotoUrl] ? activePhotoUrl : fallbackImage;
 
   return (
     <div className="provider-gallery">
-      <img src={photos[activeIndex]} alt={`${provider.mess_name} preview`} />
+      <img
+        src={resolvedPhotoUrl}
+        alt={`${provider.mess_name} preview`}
+        onError={() => {
+          if (activePhotoUrl && !failedImages[activePhotoUrl]) {
+            setFailedImages((prev) => ({ ...prev, [activePhotoUrl]: true }));
+          }
+        }}
+      />
       {photos.length > 1 && (
         <div className="provider-gallery__dots">
           {photos.map((photoUrl, index) => (

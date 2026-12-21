@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import SectionHead from "./SectionHead";
 import { listPublicTopProviders } from "../api/client";
+import defaultMealImage from "../assets/tfn.jpg";
+import vegMealImage from "../assets/veg.jpeg";
 
 function formatRating(value) {
   const numeric = Number(value);
@@ -22,11 +24,19 @@ function getAddress(provider) {
   return provider?.service_address_text || provider?.city || "Address not added";
 }
 
+function getFallbackMealImage(provider, dietTheme) {
+  if (provider?.provider_food_category === "pure_veg" || dietTheme === "veg") {
+    return vegMealImage;
+  }
+  return defaultMealImage;
+}
+
 function Testimonials({ dietTheme = "all", onOpenProvider }) {
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [failedImages, setFailedImages] = useState({});
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +85,11 @@ function Testimonials({ dietTheme = "all", onOpenProvider }) {
   }, [providers]);
 
   const currentProvider = providers[currentIndex];
+  const primaryPhotoUrl = currentProvider?.photo_urls?.[0];
+  const resolvedCoverImage =
+    primaryPhotoUrl && !failedImages[primaryPhotoUrl]
+      ? primaryPhotoUrl
+      : getFallbackMealImage(currentProvider, dietTheme);
 
   return (
     <section className="social-proof" id="reviews">
@@ -107,16 +122,15 @@ function Testimonials({ dietTheme = "all", onOpenProvider }) {
           >
             <div className="testimonial-card__shell">
               <div className="testimonial-media">
-                {currentProvider.photo_urls?.[0] ? (
-                  <img
-                    src={currentProvider.photo_urls[0]}
-                    alt={`${currentProvider.mess_name} cover`}
-                  />
-                ) : (
-                  <div className="testimonial-media__fallback">
-                    <span>{currentProvider.mess_name}</span>
-                  </div>
-                )}
+                <img
+                  src={resolvedCoverImage}
+                  alt={`${currentProvider.mess_name} cover`}
+                  onError={() => {
+                    if (primaryPhotoUrl && !failedImages[primaryPhotoUrl]) {
+                      setFailedImages((prev) => ({ ...prev, [primaryPhotoUrl]: true }));
+                    }
+                  }}
+                />
               </div>
 
               <div className="testimonial-content">
