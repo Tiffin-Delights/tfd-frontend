@@ -1,8 +1,5 @@
 .footer {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  position: relative;
   background: var(--footer-bg);
   color: #1f1f1f;
   padding: 38px 20px 22px;
