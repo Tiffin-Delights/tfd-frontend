@@ -167,9 +167,12 @@ section .faq{
 
 /* FAQ should size naturally, so footer appears after it in normal flow */
 .faq {
-  padding: 0;
-  position: relative;
-  padding-bottom: 290px; /* Space for the fixed footer + 30px gap */
+  padding: 92px 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  min-height: 100vh;
 }
 
 /* prevent unexpected horizontal scrollbar */
@@ -1471,8 +1474,9 @@ body, html {
   }
 }
 .faq-contact {
+  width: 100%;
   max-width: 980px;
-  margin: 0 auto 12px;
+  margin: 0 auto;
   padding: 0 24px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1483,7 +1487,8 @@ body, html {
 
 @media (max-width: 600px) {
   .faq {
-    padding-bottom: 0;
+    padding: 84px 0 0;
+    gap: 24px;
   }
 
   .faq-contact {
@@ -1572,7 +1577,8 @@ body, html {
 
 @media (max-height: 850px) and (min-width: 1024px) {
   .faq {
-    padding-bottom: 250px;
+    padding-top: 84px;
+    gap: 24px;
   }
 
   .faq-contact {
