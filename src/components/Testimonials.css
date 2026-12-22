@@ -1,0 +1,58 @@
+.social-proof .testimonial-card[role="button"] {
+  cursor: pointer;
+  min-height: 0;
+}
+
+.testimonial-card[role="button"]:focus-visible {
+  outline: 3px solid var(--text-accent);
+  outline-offset: 4px;
+}
+
+.testimonial-card__shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+
+.testimonial-media {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  aspect-ratio: 4 / 3;
+  background: var(--surface-2);
+}
+
+.testimonial-media__fallback,
+.testimonial-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.testimonial-media__fallback {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: var(--text-strong);
+  font-weight: 700;
+  text-align: center;
+}
+
+.testimonial-media img { object-fit: cover; }
+
+.testimonial-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.testimonial-status { text-align: center; padding: 20px; }
+.testimonial-status--error { color: var(--text-accent); }
+
+@media (max-width: 700px) {
+  .testimonial-card__shell { grid-template-columns: 1fr; }
+}

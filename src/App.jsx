@@ -11,8 +11,15 @@ import FAQ from "./components/FAQ";
 import MessProviders from "./components/MessProviders";
 import ProviderDashboard from "./components/ProviderDashboard/ProviderDashboard";
 import CustomerDashboard from "./components/CustomerDashboard/CustomerDashboard";
+import PublicProviderDetails from "./components/PublicProviderDetails";
+
+function readPublicProviderRoute() {
+  const match = window.location.pathname.match(/^\/providers\/(\d+)\/?$/);
+  return match ? Number(match[1]) : null;
+}
 
 function App() {
+  const [publicProviderId, setPublicProviderId] = useState(readPublicProviderRoute);
   const [dietTheme, setDietTheme] = useState(() => {
     try {
       return localStorage.getItem("tfd_diet_theme") || "nonveg";
@@ -30,6 +37,24 @@ function App() {
   });
   const [showCustomerDashboard, setShowCustomerDashboard] = useState(false);
   const [customerDashboardRefreshKey, setCustomerDashboardRefreshKey] = useState(0);
+
+  useEffect(() => {
+    const handlePopState = () => setPublicProviderId(readPublicProviderRoute());
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const openPublicProviderPage = (providerId) => {
+    window.history.pushState({}, "", `/providers/${providerId}`);
+    setPublicProviderId(providerId);
+    window.scrollTo(0, 0);
+  };
+
+  const goToHomePage = () => {
+    window.history.pushState({}, "", "/");
+    setPublicProviderId(null);
+    window.scrollTo(0, 0);
+  };
 
   const handleLogout = useCallback(() => {
     try {
@@ -103,7 +128,9 @@ function App() {
         onThemeToggle={() => setDietTheme((current) => (current === "veg" ? "nonveg" : "veg"))}
       />
       <main className="page">
-        {auth?.user?.role === "provider" ? (
+        {publicProviderId ? (
+          <PublicProviderDetails providerId={publicProviderId} onBack={goToHomePage} />
+        ) : auth?.user?.role === "provider" ? (
           <ProviderDashboard auth={auth} onAuthUserUpdate={handleAuthUserUpdate} />
         ) : auth?.token ? (
           <>
@@ -138,7 +165,7 @@ function App() {
             <About />
             <HowItWorks dietTheme={dietTheme} />
             <Menu />
-            <Testimonials />
+            <Testimonials dietTheme={dietTheme} onOpenProvider={openPublicProviderPage} />
             <FAQ />
           </>
         )}

@@ -409,3 +409,22 @@ export async function deleteProviderPhoto(token, photoId) {
     token,
   });
 }
+
+export async function listPublicTopProviders(limit = 5, dietMode) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (dietMode === "veg") params.set("diet_mode", "veg");
+  const data = await apiRequest(`/providers/public/top?${params}`);
+  return Array.isArray(data) ? data.map(normalizeProvider) : [];
+}
+
+export async function getPublicProvider(providerId) {
+  return normalizeProvider(await apiRequest(`/providers/public/${providerId}`));
+}
+
+export async function getPublicProviderMenu(providerId) {
+  return apiRequest(`/menu/public/provider/${providerId}`);
+}
+
+export async function getPublicProviderFeedback(providerId) {
+  return apiRequest(`/feedback/public/provider?provider_id=${providerId}`);
+}
