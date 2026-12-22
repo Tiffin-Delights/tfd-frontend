@@ -76,7 +76,7 @@ function RoadmapLane({ audience, title, steps }) {
   );
 }
 
-function HowItWorks({ dietTheme = "all" }) {
+function HowItWorks({ dietTheme = "nonveg" }) {
   const illustrationTheme = useMemo(() => {
     if (dietTheme === "veg") {
       return {
@@ -100,23 +100,23 @@ function HowItWorks({ dietTheme = "all" }) {
   const consumerSteps = [
     {
       title: "Sign Up",
-      copy: "Create your account",
-      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[0], label: "Quick Start", icon: "🧑" }),
+      copy: "Create account fast",
+      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[0], label: "Quick Start", icon: "👤" }),
     },
     {
-      title: "Find Provider",
-      copy: "Discover nearby kitchens",
-      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[1], label: "Near You", icon: "📍" }),
+      title: "Choose Plan",
+      copy: "Pick meals easily",
+      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[1], label: "Meal Match", icon: "🍱" }),
     },
     {
-      title: "Subscribe",
-      copy: "Choose your meal plan",
-      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[2], label: "Meal Plan", icon: "🍱" }),
+      title: "Track Order",
+      copy: "Follow delivery live",
+      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[2], label: "Live Route", icon: "🛵" }),
     },
     {
-      title: "Cancel Food",
-      copy: "Skip meals on some days",
-      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[3], label: "Skip Days", icon: "📅" }),
+      title: "Rate Meal",
+      copy: "Share quick feedback",
+      image: createIllustration({ ...illustrationTheme, accent: illustrationTheme.accents[3], label: "Taste Notes", icon: "⭐" }),
     },
   ];
 
@@ -146,12 +146,13 @@ function HowItWorks({ dietTheme = "all" }) {
   return (
     <section className="flow" id="process">
       <SectionHead
-        title="Daily Tiffin Flow"
-        text="Customers find meals; providers manage menus, orders, and subscribers smoothly."
+        eyebrow="How it works"
+        title="Roadmap for every user"
+        text="Follow the guided flow for customers and providers to start using the platform quickly."
       />
       <div className="roadmap-board">
-        <RoadmapLane title="Order your tiffin" steps={consumerSteps} />
-        <RoadmapLane title="Run your kitchen" steps={providerSteps} />
+        <RoadmapLane audience="customer" title="Order your tiffin" steps={consumerSteps} />
+        <RoadmapLane audience="provider" title="Run your kitchen" steps={providerSteps} />
       </div>
     </section>
   );

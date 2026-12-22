@@ -14,17 +14,28 @@ function AccountModal({ auth, isOpen, onClose }) {
     return null;
   }
 
-  const clearMessages = () => {
+  const handleClose = () => {
     setError("");
     setSuccess("");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    onClose?.();
   };
 
   const handlePasswordUpdate = async (event) => {
     event.preventDefault();
-    clearMessages();
+    setError("");
+    setSuccess("");
 
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters.");
+    if (!currentPassword.trim()) {
+      setError("Current password is required.");
+      return;
+    }
+
+    const trimmedNew = newPassword.trim();
+    if (trimmedNew.length < 6 || !/[A-Za-z]/.test(trimmedNew) || !/\d/.test(trimmedNew)) {
+      setError("New password must be at least 6 characters with letters and numbers.");
       return;
     }
 
@@ -51,9 +62,15 @@ function AccountModal({ auth, isOpen, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-card--large" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Close">x</button>
+    <div className="modal-backdrop" onClick={handleClose}>
+      <div
+        className="modal-card modal-card--large"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Account Settings"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button type="button" className="modal-close" onClick={handleClose} aria-label="Close">x</button>
         <div className="modal-accent" />
         <h2 className="modal-title">Account Settings</h2>
         <p className="modal-subtitle">Manage password and account access</p>

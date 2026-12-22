@@ -12,7 +12,7 @@ function isValidPhone(value) {
   return /^\d{10}$/.test(String(value ?? "").trim());
 }
 
-function validatePassword(password, label = "Password") {
+export function validatePassword(password, label = "Password") {
   const normalized = String(password ?? "").trim();
 
   if (!normalized) {
@@ -100,13 +100,6 @@ export function validateProviderSignupForm(form) {
     return "Mess/Restaurant name must be at least 2 characters.";
   }
 
-  if (![
-    "pure_veg",
-    "mixed",
-  ].includes(String(form.providerFoodCategory || "").trim())) {
-    return "Please select your food category (Pure Veg or Mixed).";
-  }
-
   if (isBlank(form.email)) {
     return "Email is required.";
   }
@@ -121,6 +114,10 @@ export function validateProviderSignupForm(form) {
 
   if (!isValidPhone(form.phone)) {
     return "Phone number must be exactly 10 digits.";
+  }
+
+  if (form.provider_food_category !== "pure_veg" && form.provider_food_category !== "mixed") {
+    return "Please choose your kitchen food category (Pure Veg or Mixed).";
   }
 
   if (isBlank(form.city)) {

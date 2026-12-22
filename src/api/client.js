@@ -6,6 +6,12 @@ const API_ORIGIN = /^https?:\/\//i.test(API_BASE_URL)
     ? window.location.origin
     : "http://localhost";
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === "function" ? handler : null;
+}
+
 function resolveApiAssetUrl(value) {
   if (!value || typeof value !== "string") {
     return value;
@@ -42,7 +48,36 @@ function normalizeProviderPhoto(photo) {
   };
 }
 
-async function parseResponse(response) {
+function formatErrorDetail(detail) {
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === "string") {
+          return item;
+        }
+        if (item && typeof item === "object") {
+          const field = Array.isArray(item.loc)
+            ? item.loc.filter((part) => part !== "body").join(".")
+            : "";
+          const msg = item.msg || "Invalid value";
+          return field ? `${field}: ${msg}` : msg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
+  }
+
+  return "Request failed";
+}
+
+async function parseResponse(response, { hadToken = false } = {}) {
   const text = await response.text();
   let data = null;
 
@@ -55,8 +90,10 @@ async function parseResponse(response) {
   }
 
   if (!response.ok) {
-    const detail = data?.detail || "Request failed";
-    throw new Error(typeof detail === "string" ? detail : "Request failed");
+    if (response.status === 401 && hadToken && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw new Error(formatErrorDetail(data?.detail));
   }
 
   return data;
@@ -81,7 +118,7 @@ export async function apiRequest(path, { method = "GET", token, body } = {}) {
     cache: "no-store",
   });
 
-  return parseResponse(response);
+  return parseResponse(response, { hadToken: Boolean(token) });
 }
 
 export async function loginUser(email, password) {
@@ -112,10 +149,6 @@ export async function registerUser(payload) {
   });
 }
 
-export async function getProfile(token) {
-  return apiRequest("/users/profile", { token });
-}
-
 export async function updateUserLocation(token, payload) {
   return apiRequest("/users/profile/location", {
     method: "PUT",
@@ -124,15 +157,21 @@ export async function updateUserLocation(token, payload) {
   });
 }
 
-export async function listProviders(token, city, dietMode, customerLocation) {
+export async function listProviders(
+  token,
+  city,
+  dietMode,
+  customerLocation,
+  filters = {},
+) {
   const params = new URLSearchParams();
 
   if (city) {
     params.set("city", city);
   }
 
-  if (dietMode === "veg") {
-    params.set("diet_mode", "veg");
+  if (dietMode === "veg" || dietMode === "nonveg") {
+    params.set("diet_mode", dietMode);
   }
 
   if (customerLocation?.latitude != null && customerLocation?.longitude != null) {
@@ -140,38 +179,43 @@ export async function listProviders(token, city, dietMode, customerLocation) {
     params.set("customer_longitude", customerLocation.longitude);
   }
 
+  if (filters?.maxWeeklyPrice) {
+    params.set("max_weekly_price", filters.maxWeeklyPrice);
+  }
+
+  if (filters?.minRating) {
+    params.set("min_rating", filters.minRating);
+  }
+
+  if (filters?.sortBy) {
+    params.set("sort_by", filters.sortBy);
+  }
+
+  if (filters?.favoritesOnly) {
+    params.set("favorites_only", "true");
+  }
+
   const query = params.toString() ? `?${params.toString()}` : "";
   const data = await apiRequest(`/providers${query}`, { token });
   return Array.isArray(data) ? data.map(normalizeProvider) : [];
 }
 
-export async function listPublicTopProviders(limit = 5, dietMode) {
-  const params = new URLSearchParams();
-
-  if (limit) {
-    params.set("limit", String(limit));
-  }
-
-  if (dietMode === "veg") {
-    params.set("diet_mode", "veg");
-  }
-
-  const query = params.toString() ? `?${params.toString()}` : "";
-  const data = await apiRequest(`/providers/public/top${query}`);
-  return Array.isArray(data) ? data.map(normalizeProvider) : [];
+export async function addFavoriteProvider(token, providerId) {
+  return apiRequest(`/providers/${providerId}/favorite`, {
+    method: "POST",
+    token,
+  });
 }
 
-export async function getPublicProvider(providerId) {
-  const data = await apiRequest(`/providers/public/${providerId}`);
-  return normalizeProvider(data);
+export async function removeFavoriteProvider(token, providerId) {
+  return apiRequest(`/providers/${providerId}/favorite`, {
+    method: "DELETE",
+    token,
+  });
 }
 
 export async function getProviderMenu(token, providerId) {
   return apiRequest(`/menu/provider/${providerId}`, { token });
-}
-
-export async function getPublicProviderMenu(providerId) {
-  return apiRequest(`/menu/public/provider/${providerId}`);
 }
 
 export async function getProviderOrders(token, providerId) {
@@ -189,10 +233,6 @@ export async function getProviderFeedback(token, providerId) {
   return apiRequest(`/feedback/provider${query}`, { token });
 }
 
-export async function getPublicProviderFeedback(providerId) {
-  return apiRequest(`/feedback/public/provider?provider_id=${providerId}`);
-}
-
 export async function getMySubscriptions(token) {
   return apiRequest("/subscriptions/me", { token });
 }
@@ -200,14 +240,6 @@ export async function getMySubscriptions(token) {
 export async function getMySubscriptionMeals(token, subscriptionId) {
   const query = subscriptionId ? `?subscription_id=${subscriptionId}` : "";
   return apiRequest(`/subscriptions/meals/me${query}`, { token });
-}
-
-export async function createSubscription(token, payload) {
-  return apiRequest("/subscriptions/manage", {
-    method: "POST",
-    token,
-    body: payload,
-  });
 }
 
 export async function deleteSubscription(token, subscriptionId) {
@@ -233,11 +265,58 @@ export async function cancelSubscriptionMeals(token, payload) {
   });
 }
 
-export async function createOrder(token, payload) {
-  return apiRequest("/orders/create", {
+export async function pauseSubscription(token, subscriptionId, payload) {
+  return apiRequest(`/subscriptions/${subscriptionId}/pause`, {
     method: "POST",
     token,
     body: payload,
+  });
+}
+
+export async function resumeSubscription(token, subscriptionId, payload = {}) {
+  return apiRequest(`/subscriptions/${subscriptionId}/resume`, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export async function getProviderDispatch(token, serviceDate) {
+  const query = serviceDate ? `?service_date=${encodeURIComponent(serviceDate)}` : "";
+  return apiRequest(`/providers/dispatch${query}`, { token });
+}
+
+export async function updateDispatchStatus(token, mealId, deliveryStatus) {
+  return apiRequest(`/providers/dispatch/${mealId}`, {
+    method: "PATCH",
+    token,
+    body: { delivery_status: deliveryStatus },
+  });
+}
+
+export async function bulkUpdateDispatchStatus(token, payload) {
+  return apiRequest("/providers/dispatch/bulk", {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export async function getNotifications(token, limit = 20, offset = 0) {
+  return apiRequest(`/notifications?limit=${limit}&offset=${offset}`, { token });
+}
+
+export async function markNotificationRead(token, notificationId) {
+  return apiRequest(`/notifications/${notificationId}/read`, {
+    method: "POST",
+    token,
+  });
+}
+
+export async function markAllNotificationsRead(token) {
+  return apiRequest("/notifications/read-all", {
+    method: "POST",
+    token,
   });
 }
 
@@ -275,23 +354,11 @@ export async function getMyMenu(token) {
   });
 }
 
-export async function updateMenuDish(token, dishId, payload) {
-  return apiRequest(`/menu/${dishId}`, {
-    method: "PUT",
-    token,
-    body: payload,
-  });
-}
-
 export async function deleteMenuDish(token, dishId) {
   return apiRequest(`/menu/${dishId}`, {
     method: "DELETE",
     token,
   });
-}
-
-export async function getProviderPricing(providerId, token) {
-  return apiRequest(`/providers/${providerId}/pricing`, { token });
 }
 
 export async function updateProviderLocation(token, payload) {
@@ -341,4 +408,23 @@ export async function deleteProviderPhoto(token, photoId) {
     method: "DELETE",
     token,
   });
+}
+
+export async function listPublicTopProviders(limit = 5, dietMode) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (dietMode === "veg") params.set("diet_mode", "veg");
+  const data = await apiRequest(`/providers/public/top?${params}`);
+  return Array.isArray(data) ? data.map(normalizeProvider) : [];
+}
+
+export async function getPublicProvider(providerId) {
+  return normalizeProvider(await apiRequest(`/providers/public/${providerId}`));
+}
+
+export async function getPublicProviderMenu(providerId) {
+  return apiRequest(`/menu/public/provider/${providerId}`);
+}
+
+export async function getPublicProviderFeedback(providerId) {
+  return apiRequest(`/feedback/public/provider?provider_id=${providerId}`);
 }

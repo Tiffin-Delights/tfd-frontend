@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import "./App.css";
+import { setUnauthorizedHandler } from "./api/client";
 import MyNavbar from "./components/Navbar/Navbar";
-import Footer from "./components/Footer/footer";
 import Hero from "./components/Hero";
 import About from "./components/About";
-import Plans from "./components/Plans";
 import HowItWorks from "./components/HowItWorks";
 import Menu from "./components/Menu";
 import Testimonials from "./components/Testimonials";
@@ -14,24 +13,18 @@ import ProviderDashboard from "./components/ProviderDashboard/ProviderDashboard"
 import CustomerDashboard from "./components/CustomerDashboard/CustomerDashboard";
 import PublicProviderDetails from "./components/PublicProviderDetails";
 
-const AUTO_LOGOUT_AFTER_MS = 3 * 60 * 1000;
-
 function readPublicProviderRoute() {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  const match = window.location.pathname.match(/^\/providers\/(\d+)$/);
+  const match = window.location.pathname.match(/^\/providers\/(\d+)\/?$/);
   return match ? Number(match[1]) : null;
 }
 
 function App() {
+  const [publicProviderId, setPublicProviderId] = useState(readPublicProviderRoute);
   const [dietTheme, setDietTheme] = useState(() => {
     try {
-      const stored = localStorage.getItem("tfd_diet_theme");
-      return stored === "veg" ? "veg" : "all";
+      return localStorage.getItem("tfd_diet_theme") || "nonveg";
     } catch {
-      return "all";
+      return "nonveg";
     }
   });
   const [auth, setAuth] = useState(() => {
@@ -42,25 +35,41 @@ function App() {
       return null;
     }
   });
-  const [, setShowProvidersPage] = useState(Boolean(auth?.token));
   const [showCustomerDashboard, setShowCustomerDashboard] = useState(false);
   const [customerDashboardRefreshKey, setCustomerDashboardRefreshKey] = useState(0);
-  const [publicProviderId, setPublicProviderId] = useState(() =>
-    readPublicProviderRoute(),
-  );
-  const inactivityTimeoutRef = useRef(null);
 
-  const logoutUser = useCallback(() => {
+  useEffect(() => {
+    const handlePopState = () => setPublicProviderId(readPublicProviderRoute());
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const openPublicProviderPage = (providerId) => {
+    window.history.pushState({}, "", `/providers/${providerId}`);
+    setPublicProviderId(providerId);
+    window.scrollTo(0, 0);
+  };
+
+  const goToHomePage = () => {
+    window.history.pushState({}, "", "/");
+    setPublicProviderId(null);
+    window.scrollTo(0, 0);
+  };
+
+  const handleLogout = useCallback(() => {
     try {
       localStorage.removeItem("tfd_auth");
     } catch {
-      // ignore storage write issues
+      // ignore storage errors
     }
-
     setAuth(null);
-    setShowProvidersPage(false);
     setShowCustomerDashboard(false);
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
 
   const handleLoginSuccess = (loginResult) => {
     if (!loginResult?.access_token || !loginResult?.user) {
@@ -73,8 +82,11 @@ function App() {
     };
 
     setAuth(nextAuth);
-    localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
-    setShowProvidersPage(true);
+    try {
+      localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+    } catch {
+      // ignore storage errors
+    }
     setShowCustomerDashboard(false);
   };
 
@@ -88,7 +100,11 @@ function App() {
         ...current,
         user: nextUser,
       };
-      localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+      try {
+        localStorage.setItem("tfd_auth", JSON.stringify(nextAuth));
+      } catch {
+        // ignore storage errors
+      }
       return nextAuth;
     });
   };
@@ -102,84 +118,19 @@ function App() {
     }
   }, [dietTheme]);
 
-  useEffect(() => {
-    if (!auth?.token) {
-      if (inactivityTimeoutRef.current) {
-        window.clearTimeout(inactivityTimeoutRef.current);
-        inactivityTimeoutRef.current = null;
-      }
-      return undefined;
-    }
-
-    const resetInactivityTimer = () => {
-      if (inactivityTimeoutRef.current) {
-        window.clearTimeout(inactivityTimeoutRef.current);
-      }
-
-      inactivityTimeoutRef.current = window.setTimeout(() => {
-        logoutUser();
-      }, AUTO_LOGOUT_AFTER_MS);
-    };
-
-    const activityEvents = [
-      "mousedown",
-      "mousemove",
-      "keydown",
-      "scroll",
-      "touchstart",
-      "click",
-    ];
-
-    resetInactivityTimer();
-    activityEvents.forEach((eventName) => {
-      window.addEventListener(eventName, resetInactivityTimer, true);
-    });
-
-    return () => {
-      if (inactivityTimeoutRef.current) {
-        window.clearTimeout(inactivityTimeoutRef.current);
-        inactivityTimeoutRef.current = null;
-      }
-
-      activityEvents.forEach((eventName) => {
-        window.removeEventListener(eventName, resetInactivityTimer, true);
-      });
-    };
-  }, [auth?.token, logoutUser]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      setPublicProviderId(readPublicProviderRoute());
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  const openPublicProviderPage = useCallback((providerId) => {
-    window.history.pushState({}, "", `/providers/${providerId}`);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setPublicProviderId(providerId);
-  }, []);
-
-  const goToHomePage = useCallback(() => {
-    window.history.pushState({}, "", "/");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setPublicProviderId(null);
-  }, []);
-
   return (
     <>
       <MyNavbar
         onLoginSuccess={handleLoginSuccess}
-        onLogout={logoutUser}
+        onLogout={handleLogout}
         auth={auth}
-        setAuth={setAuth}
         dietTheme={dietTheme}
-        onThemeToggle={() => setDietTheme((current) => (current === "veg" ? "all" : "veg"))}
+        onThemeToggle={() => setDietTheme((current) => (current === "veg" ? "nonveg" : "veg"))}
       />
       <main className="page">
-        {auth?.user?.role === "provider" ? (
+        {publicProviderId ? (
+          <PublicProviderDetails providerId={publicProviderId} onBack={goToHomePage} />
+        ) : auth?.user?.role === "provider" ? (
           <ProviderDashboard auth={auth} onAuthUserUpdate={handleAuthUserUpdate} />
         ) : auth?.token ? (
           <>
@@ -208,22 +159,13 @@ function App() {
               />
             )}
           </>
-        ) : publicProviderId ? (
-          <PublicProviderDetails
-            providerId={publicProviderId}
-            onBack={goToHomePage}
-          />
         ) : (
           <>
             <Hero dietTheme={dietTheme} />
             <About />
-            {/* <Plans /> */}
             <HowItWorks dietTheme={dietTheme} />
             <Menu />
-            <Testimonials
-              dietTheme={dietTheme}
-              onOpenProvider={openPublicProviderPage}
-            />
+            <Testimonials dietTheme={dietTheme} onOpenProvider={openPublicProviderPage} />
             <FAQ />
           </>
         )}

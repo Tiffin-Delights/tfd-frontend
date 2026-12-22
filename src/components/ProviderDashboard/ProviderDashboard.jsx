@@ -7,6 +7,7 @@ import MenuUploadModal from "./MenuUploadModal";
 import SubscriptionPricingModal from "./SubscriptionPricingModal";
 import ProviderLocationModal from "./ProviderLocationModal";
 import ProviderPhotosModal from "./ProviderPhotosModal";
+import DispatchModal from "./DispatchModal";
 import StarRating from "../common/StarRating";
 import "./ProviderDashboard.css";
 
@@ -182,7 +183,12 @@ function ProviderDashboard({ auth }) {
   if (error) {
     return (
       <div className="provider-dashboard">
-        <div className="error-message">Error: {error}</div>
+        <div className="error-message">
+          <span>Error: {error}</span>
+          <button type="button" className="btn ghost" style={{ marginLeft: "12px" }} onClick={() => fetchProviderProfile()}>
+            Retry
+          </button>
+        </div>
       </div>
     );
   }
@@ -230,6 +236,7 @@ function ProviderDashboard({ auth }) {
         .join(", ")})`
     : "conic-gradient(color-mix(in srgb, var(--text-accent) 10%, transparent) 0deg 360deg)";
   const quickActions = [
+    { key: "dispatch", label: "Kitchen Dispatch", variant: "primary" },
     { key: "coverage", label: "Set Delivery Area", variant: "primary" },
     { key: "menu", label: "Upload Menu Items", variant: "primary" },
     { key: "photos", label: "Manage Photos", variant: "primary" },
@@ -541,17 +548,21 @@ function ProviderDashboard({ auth }) {
       />
       <MenuUploadModal
         auth={auth}
-        providerId={profileData?.provider_id}
-        providerFoodCategory={profileData?.provider_food_category || "mixed"}
         isOpen={activeModal === "menu"}
         onClose={() => setActiveModal(null)}
-        onUploadSuccess={() => setActiveModal(null)}
+        onUploadSuccess={() => {
+          setActiveModal(null);
+          fetchProviderProfile({ background: true });
+        }}
       />
       <SubscriptionPricingModal
         auth={auth}
         isOpen={activeModal === "pricing"}
         onClose={() => setActiveModal(null)}
-        onUpdateSuccess={() => setActiveModal(null)}
+        onUpdateSuccess={() => {
+          setActiveModal(null);
+          fetchProviderProfile({ background: true });
+        }}
         onPricingUpdated={(newPricing) => {
           window.dispatchEvent(new CustomEvent("pricingUpdated", { detail: newPricing }));
         }}
@@ -571,6 +582,12 @@ function ProviderDashboard({ auth }) {
         isOpen={activeModal === "photos"}
         onClose={() => setActiveModal(null)}
         onUploadSuccess={() => fetchProviderProfile({ background: true })}
+      />
+      <DispatchModal
+        auth={auth}
+        isOpen={activeModal === "dispatch"}
+        onClose={() => setActiveModal(null)}
+        onDispatchUpdated={() => fetchProviderProfile({ background: true })}
       />
     </div>
   );

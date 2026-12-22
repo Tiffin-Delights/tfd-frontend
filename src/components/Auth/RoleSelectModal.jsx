@@ -3,8 +3,14 @@ import "./LoginModal.css";
 function RoleSelectModal({ onSelect, onClose }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Close">
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Select Account Role"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           ✕
         </button>
 
@@ -14,6 +20,7 @@ function RoleSelectModal({ onSelect, onClose }) {
 
         <div className="role-options">
           <button
+            type="button"
             className="role-card"
             onClick={() => onSelect("customer")}
           >
@@ -25,11 +32,12 @@ function RoleSelectModal({ onSelect, onClose }) {
           </button>
 
           <button
+            type="button"
             className="role-card"
             onClick={() => onSelect("provider")}
           >
             <span className="role-card__icon">🏪</span>
-            <span className="role-card__label">Land you business</span>
+            <span className="role-card__label">List your business</span>
             <span className="role-card__sub">
               Tiffin service business
             </span>

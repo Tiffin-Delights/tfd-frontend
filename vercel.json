@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/providers/:id", "destination": "/index.html" }]
+}

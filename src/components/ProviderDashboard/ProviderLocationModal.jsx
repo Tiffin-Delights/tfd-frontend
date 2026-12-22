@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { updateProviderLocation } from "../../api/client";
 import LocationPicker from "../Location/LocationPicker";
 import "./ModalsCommon.css";
@@ -14,25 +14,26 @@ function ProviderLocationModal({ auth, profileData, isOpen, onClose, onUpdateSuc
     serviceRadiusKm: "5",
   });
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen || !profileData) {
-      return;
+  const syncKey = isOpen && profileData
+    ? `${profileData.city || ""}|${profileData.service_address_text || ""}|${profileData.service_place_id || ""}|${profileData.service_latitude ?? ""}|${profileData.service_longitude ?? ""}|${profileData.service_radius_km ?? "5"}`
+    : "closed";
+  const [prevSyncKey, setPrevSyncKey] = useState("closed");
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    if (isOpen && profileData) {
+      setForm({
+        city: profileData.city || "",
+        serviceAddressText: profileData.service_address_text || "",
+        servicePlaceId: profileData.service_place_id || "",
+        serviceLatitude: profileData.service_latitude != null ? Number(profileData.service_latitude) : null,
+        serviceLongitude: profileData.service_longitude != null ? Number(profileData.service_longitude) : null,
+        serviceRadiusKm: profileData.service_radius_km != null ? String(profileData.service_radius_km) : "5",
+      });
+      setError("");
     }
-
-    setForm({
-      city: profileData.city || "",
-      serviceAddressText: profileData.service_address_text || "",
-      servicePlaceId: profileData.service_place_id || "",
-      serviceLatitude: profileData.service_latitude != null ? Number(profileData.service_latitude) : null,
-      serviceLongitude: profileData.service_longitude != null ? Number(profileData.service_longitude) : null,
-      serviceRadiusKm: profileData.service_radius_km != null ? String(profileData.service_radius_km) : "5",
-    });
-    setError("");
-    setSuccess("");
-  }, [isOpen, profileData]);
+  }
 
   if (!isOpen) {
     return null;
@@ -41,7 +42,6 @@ function ProviderLocationModal({ auth, profileData, isOpen, onClose, onUpdateSuc
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
-    setSuccess("");
 
     if (!form.city.trim()) {
       setError("City is required.");
@@ -74,7 +74,6 @@ function ProviderLocationModal({ auth, profileData, isOpen, onClose, onUpdateSuc
         service_longitude: form.serviceLongitude,
         service_radius_km: radius,
       });
-      setSuccess("Delivery coverage updated.");
       onUpdateSuccess?.(updatedProvider);
     } catch (updateError) {
       setError(updateError?.message || "Could not update delivery coverage.");
@@ -85,14 +84,19 @@ function ProviderLocationModal({ auth, profileData, isOpen, onClose, onUpdateSuc
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content provider-location-modal" onClick={(event) => event.stopPropagation()}>
+      <div
+        className="modal-content provider-location-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Update Delivery Coverage"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>Update Delivery Coverage</h2>
-          <button className="close-btn" onClick={onClose}>✕</button>
+          <button type="button" className="close-btn" aria-label="Close" onClick={onClose}>✕</button>
         </div>
 
         {error && <div className="error-message">{error}</div>}
-        {success && <div className="success-message">{success}</div>}
 
         <form onSubmit={handleSubmit} className="provider-location-form">
           <div className="form-group">
@@ -126,6 +130,15 @@ function ProviderLocationModal({ auth, profileData, isOpen, onClose, onUpdateSuc
                   servicePlaceId: location.placeId,
                   serviceLatitude: location.latitude,
                   serviceLongitude: location.longitude,
+                }));
+              }}
+              onClear={() => {
+                setForm((prev) => ({
+                  ...prev,
+                  serviceAddressText: "",
+                  servicePlaceId: "",
+                  serviceLatitude: null,
+                  serviceLongitude: null,
                 }));
               }}
               onError={setError}

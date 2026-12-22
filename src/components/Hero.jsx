@@ -1,7 +1,7 @@
 import tfn from "../assets/tfn.jpg";
 import vegImage from "../assets/veg.jpeg";
 
-function Hero({ dietTheme = "all" }) {
+function Hero({ dietTheme = "nonveg" }) {
   const heroImage = dietTheme === "veg" ? vegImage : tfn;
 
   return (
@@ -27,14 +27,6 @@ function Hero({ dietTheme = "all" }) {
           <div>
             <span className="stat-number">1200+</span>
             <span className="stat-label">Meals served weekly</span>
-          </div>
-          <div>
-            {/* <span className="stat-number">35 min</span> */}
-            {/* <span className="stat-label">Average delivery time</span> */}
-          </div>
-          <div>
-            {/* <span className="stat-number">4.8★</span> */}
-            {/* <span className="stat-label">Customer rating</span> */}
           </div>
         </div>
       </div>

@@ -11,7 +11,7 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
     email: "",
     phone: "",
     mess_name: "",
-    providerFoodCategory: "pure_veg",
+    provider_food_category: "pure_veg",
     city: "",
     delivery_address: "",
     serviceAddressText: "",
@@ -69,7 +69,7 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
         location: form.city.trim(),
         delivery_address: form.delivery_address.trim() || null,
         mess_name: form.mess_name.trim(),
-        provider_food_category: form.providerFoodCategory,
+        provider_food_category: form.provider_food_category,
         city: form.city.trim(),
         contact: form.phone.trim(),
         service_address_text: form.serviceAddressText.trim(),
@@ -80,7 +80,7 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
       });
 
       const loginResult = await loginUser(form.email.trim(), form.password);
-      if (loginResult?.user?.role !== "provider" && loginResult?.user?.role !== "admin") {
+      if (loginResult?.user?.role !== "provider") {
         setError("Provider signup completed, but the returned account is not a provider account.");
         return;
       }
@@ -95,12 +95,12 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-card--large" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Close">
+      <div className="modal-card modal-card--large" role="dialog" aria-modal="true" aria-label="Provider Sign Up" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           ✕
         </button>
 
-        <button className="modal-back" onClick={onBack}>
+        <button type="button" className="modal-back" onClick={onBack}>
           ← Back
         </button>
 
@@ -170,6 +170,20 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
           </div>
 
           <div className="form-group">
+            <label htmlFor="prov-signup-category">Kitchen Category</label>
+            <select
+              id="prov-signup-category"
+              name="provider_food_category"
+              value={form.provider_food_category}
+              onChange={handleChange}
+              required
+            >
+              <option value="pure_veg">Pure Veg</option>
+              <option value="mixed">Veg &amp; Non-Veg (Mixed)</option>
+            </select>
+          </div>
+
+          <div className="form-group">
             <label htmlFor="prov-signup-city">City</label>
             <input
               id="prov-signup-city"
@@ -184,21 +198,6 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
           </div>
 
           <div className="form-group">
-            <label htmlFor="prov-signup-food-category">Food Category</label>
-            <select
-              id="prov-signup-food-category"
-              name="providerFoodCategory"
-              value={form.providerFoodCategory}
-              onChange={handleChange}
-              required
-            >
-              <option value="pure_veg">Pure Veg</option>
-              <option value="mixed">Mixed (Veg + Non-Veg)</option>
-            </select>
-            <p className="form-hint">This controls whether your mess appears in Veg Mode.</p>
-          </div>
-
-          <div className="form-group">
             <LocationPicker
               label="Pickup / Service Address"
               placeholder="Search your kitchen or business address"
@@ -209,6 +208,16 @@ function ProviderSignupModal({ onBack, onClose, onSignupSuccess }) {
                 placeId: form.servicePlaceId,
               }}
               onSelect={handleLocationSelect}
+              onClear={() => {
+                setForm((prev) => ({
+                  ...prev,
+                  delivery_address: "",
+                  serviceAddressText: "",
+                  servicePlaceId: "",
+                  serviceLatitude: null,
+                  serviceLongitude: null,
+                }));
+              }}
               onError={setError}
               helperText="Choose a suggested place so we can save exact delivery coordinates."
             />

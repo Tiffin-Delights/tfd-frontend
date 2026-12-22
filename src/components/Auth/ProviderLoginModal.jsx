@@ -30,8 +30,8 @@ function ProviderLoginModal({ onBack, onClose, onLoginSuccess, onSwitchToSignup,
 
     try {
       const result = await loginUser(form.email, form.password);
-      if (result?.user?.role !== "provider" && result?.user?.role !== "admin") {
-        setError("This account is not a provider/admin account.");
+      if (result?.user?.role !== "provider") {
+        setError("This login is for provider accounts only.");
         return;
       }
 
@@ -48,12 +48,12 @@ function ProviderLoginModal({ onBack, onClose, onLoginSuccess, onSwitchToSignup,
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Close">
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Provider Login" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           ✕
         </button>
 
-        <button className="modal-back" onClick={onBack}>
+        <button type="button" className="modal-back" onClick={onBack}>
           ← Back
         </button>
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import SectionHead from "./SectionHead";
 import { listPublicTopProviders } from "../api/client";
+import "./Testimonials.css";
 
 function formatRating(value) {
   const numeric = Number(value);
@@ -107,15 +108,15 @@ function Testimonials({ dietTheme = "all", onOpenProvider }) {
           >
             <div className="testimonial-card__shell">
               <div className="testimonial-media">
-                {currentProvider.photo_urls?.[0] ? (
+                <div className="testimonial-media__fallback" aria-hidden="true">
+                  <span>{currentProvider.mess_name}</span>
+                </div>
+                {currentProvider.photo_urls?.[0] && (
                   <img
                     src={currentProvider.photo_urls[0]}
                     alt={`${currentProvider.mess_name} cover`}
+                    onError={(event) => { event.currentTarget.style.display = "none"; }}
                   />
-                ) : (
-                  <div className="testimonial-media__fallback">
-                    <span>{currentProvider.mess_name}</span>
-                  </div>
                 )}
               </div>
 
